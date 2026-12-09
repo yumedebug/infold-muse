@@ -1,0 +1,24 @@
+node_modules/
+.wrangler/
+.dev.vars
+*.log
+
+# Cloudflare へ送るファイルだけを組み立てた出力（scripts/build-cloud-deploy.mjs）
+cloud-deploy/
+.DS_Store
+
+# ---- Android（ビルドは GitHub Actions 上で行うためローカルに不要なものを除外） ----
+android/.gradle/
+android/build/
+android/app/build/
+android/local.properties
+android/captures/
+android/.cxx/
+# 署名鍵・署名設定（絶対にコミットしない）
+android/*.keystore
+android/*.jks
+android/keystore.properties
+*.keystore
+*.jks
+# Firebase設定（認証情報をリポジトリに公開しない）
+android/app/google-services.json
