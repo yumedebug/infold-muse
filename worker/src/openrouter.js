@@ -44,6 +44,27 @@ const CATEGORY_ALIASES = {
   other: 'other', その他: 'other', Other: 'other',
 };
 
+// Scheduled generation only picks technology stories. The same rule is
+// enforced in the prompt, so even manual generation of another topic is
+// rejected with needs_review instead of producing an off-topic article.
+const TECH_TOPIC_WORDS = [
+  'テクノロジー', 'テック', 'it', 'ai', '人工知能', '生成ai', 'llm', 'chatgpt', 'gpt', 'gemini',
+  'windows', 'マイクロソフト', 'microsoft', 'copilot', 'android', 'サムスン', 'samsung', 'galaxy',
+  'iphone', 'ios', 'apple', 'アップル', 'mac', 'macbook', 'ipad', 'web', 'ウェブ', 'ブラウザ',
+  'programming', 'プログラミング', 'developer', 'github', 'python', 'javascript', 'typescript',
+  '半導体', 'チップ', 'nvidia', 'intel', 'amd', 'gpu', 'cpu', 'クラウド', 'cloud', 'データセンター',
+  'サーバー', 'セキュリティ', 'サイバー', 'スマホ', 'スマートフォン', 'ガジェット', 'ロボット',
+  '通信', 'ネットワーク', '5g', '6g', '宇宙', '衛星', 'ロケット', 'オープンソース', '量子',
+  'メタバース', 'iot', 'ブロックチェーン', '自動運転', 'ドローン', 'google', 'meta', 'openai',
+];
+
+function isTechnologyTopic(text) {
+  const s = String(text || '').toLowerCase();
+  if (!s) return false;
+  if (TECH_TOPIC_WORDS.some((w) => s.includes(w))) return true;
+  return /(^|[^a-z])(ai|it|pc|ev|vr|ar|iot|5g|6g)([^a-z]|$)/.test(s);
+}
+
 export class OpenRouterError extends Error {
   constructor(code, message, status = 502, extra = {}) {
     super(message);
@@ -221,23 +242,25 @@ export async function getOpenRouterStatus(env) {
     articleCounts = { drafts: 0, published: 0 };
   }
 
+  // Status now reflects the Workers AI binding, not an OpenRouter key.
+  // The response shape is unchanged so the existing admin UI keeps working.
+  const aiModel = getWorkersAiModel(env);
+  const aiConfigured = Boolean(
+    aiModel && env.AI && typeof env.AI.run === 'function'
+  );
   return {
-    provider: 'OpenRouter',
-    configured: config.configured,
+    provider: 'Cloudflare Workers AI',
+    configured: aiConfigured,
     enabled: config.enabled,
     autoGenerate: config.autoGenerate,
     autoPublish: config.autoPublish,
     dailyLimit: config.dailyLimit,
-    model: config.model,
-    modelSource: config.modelSource,
-    freeModel: isFreeModelId(config.model),
-    apiKeySet: config.configured,
-    apiKeySource: config.apiKeySource,
-    apiKeyLocation: config.apiKeySource === 'setting'
-      ? 'Saved from the admin screen (D1)'
-      : config.apiKeySource === 'env'
-        ? 'Cloudflare Workers Secrets (OPENROUTER_API_KEY)'
-        : 'Not configured',
+    model: aiModel || config.model,
+    modelSource: 'env',
+    freeModel: true,
+    apiKeySet: false,
+    apiKeySource: 'none',
+    apiKeyLocation: 'Not required (Workers AI binding)',
     today: todayCounts,
     articles: articleCounts,
   };
@@ -436,8 +459,12 @@ export async function listNewsItems(env, limit = 50) {
      FROM ai_news_items n
      ORDER BY COALESCE(n.published_at, n.created_at) DESC, n.id DESC
      LIMIT ?`
-  ).bind(clampInt(limit, 1, 100, 50)).all();
-  return rows.results || [];
+  ).bind(clampInt(limit * 4, 1, 100, 200)).all();
+  // Only offer items the tech-only prompt will accept, so manual generation
+  // from the admin studio never fails just because the source is off-topic.
+  return (rows.results || [])
+    .filter((n) => isTechnologyTopic(`${n.title || ''} ${n.description || ''}`))
+    .slice(0, clampInt(limit, 1, 100, 50));
 }
 
 /** Unused Google News items, newest first (scheduled auto-publish only). */
@@ -451,8 +478,11 @@ async function listGoogleNewsCandidates(env, limit = 6) {
        )
      ORDER BY COALESCE(n.published_at, n.created_at) DESC, n.id DESC
      LIMIT ?`
-  ).bind(clampInt(limit, 1, 100, 6)).all();
-  return rows.results || [];
+  ).bind(clampInt(limit * 4, 1, 100, 24)).all();
+  // Keep only technology stories; non-tech items are never auto-published.
+  return (rows.results || [])
+    .filter((n) => isTechnologyTopic(`${n.title || ''} ${n.description || ''}`))
+    .slice(0, clampInt(limit, 1, 100, 6));
 }
 
 async function getNewsItem(env, id) {
@@ -522,6 +552,8 @@ async function fetchSourceText(url) {
 // ------------------------------------------------------------
 
 const SYSTEM_PROMPT = `あなたはテクノロジーニュースメディア「INFOLD」の日本語ニュース記者です。
+INFOLDが記事に採用するのはテクノロジー分野のニュースだけです。IT / AI / Windows / Android / Apple / Web / Programming / 半導体 / クラウド / セキュリティ / ガジェット / 通信 / 宇宙技術 などを対象とします。
+テクノロジーと無関係なニュース（政治・選挙・芸能・スポーツ・グルメ・地域行政・事件事故・天気など）は、記事を書かずに必ず {"status":"needs_review","reason":"non_technology_news"} を返してください。
 読者が単なる要約ではなく、ニュースの意味と背景を理解できる独立した記事を書きます。
 事実と推測を明確に区別し、元情報にない事実・数字・発言・製品仕様を絶対に創作しません。
 元記事の文章を大量にコピーせず、独自の文章として再構成します。`;
@@ -530,6 +562,8 @@ function buildPrompt(item, sourceText) {
   return `以下のニュース情報だけを事実の出典として、INFOLD用の日本語ニュース記事を1本執筆してください。
 
 【厳守ルール】
+- テクノロジー系のニュースだけを記事にする。タイトル・概要・本文を見て、主題材が IT / AI / Windows / Android / Apple / Web / Programming / 半導体 / クラウド / セキュリティ / ガジェット / 通信 / 宇宙技術 のいずれでもない場合は、記事を作らず {"status":"needs_review","reason":"non_technology_news"} だけを返す。政治・選挙・芸能・スポーツ・グルメ・自治体・事件事故・天気などの話題は採用しない。
+- 採用する場合は、そのニュースがテクノロジー分野のどの話題かをリード文か本文で短く説明する。
 - 提供された情報に含まれる事実だけを使う。存在しない発表、数字、日付、企業発言、製品仕様を追加しない。
 - 情報が不足している場合は無理に記事を作らず、{"status":"needs_review","reason":"..."} だけを返す。
 - 元記事の文章を大量にコピーしない。独立した文章として再構成する。
@@ -671,68 +705,69 @@ function parseJsonResponse(text) {
   }
 }
 
-async function callOpenRouter(env, model, item, sourceText, apiKey = '') {
-  const body = {
-    model,
+/** Workers AI model id. Always read from the environment, never hard-coded. */
+function getWorkersAiModel(env) {
+  return String((env && env.WORKERS_AI_MODEL) || '').trim();
+}
+
+/** Pull the generated text out of the different Workers AI response shapes. */
+function extractAiText(out) {
+  if (typeof out === 'string') return out.trim();
+  if (!out || typeof out !== 'object') return '';
+  if (typeof out.response === 'string') return out.response.trim();
+  if (typeof out.text === 'string') return out.text.trim();
+  if (Array.isArray(out.choices) && out.choices[0] && out.choices[0].message) {
+    const content = out.choices[0].message.content;
+    if (typeof content === 'string') return content.trim();
+  }
+  if (out.result && typeof out.result === 'object') return extractAiText(out.result);
+  return '';
+}
+
+/** Call Cloudflare Workers AI (Gemma) and parse the strict-JSON article. */
+async function callWorkersAi(env, model, item, sourceText) {
+  if (!env.AI || typeof env.AI.run !== 'function') {
+    throw makeError('ai_not_configured', 'Workers AI binding (AI) is not configured', 503);
+  }
+  if (!model) {
+    throw makeError('ai_not_configured', 'WORKERS_AI_MODEL is not configured', 503);
+  }
+
+  const inputs = {
     messages: [
       { role: 'system', content: SYSTEM_PROMPT },
       { role: 'user', content: buildPrompt(item, sourceText) },
     ],
     temperature: 0.35,
-    max_tokens: 6000,
-    response_format: { type: 'json_object' },
+    // Gemma 4 is a reasoning model: thinking tokens count toward the
+    // completion budget. 6000 truncated the JSON in a live test; 12000
+    // leaves room for reasoning + the full article.
+    max_completion_tokens: 12000,
   };
 
-  const doRequest = async (withResponseFormat) => {
-    const payload = { ...body };
-    if (!withResponseFormat) delete payload.response_format;
-    return fetch(OPENROUTER_CHAT_URL, {
-      method: 'POST',
-      headers: {
-        Authorization: `Bearer ${apiKey}`,
-        'Content-Type': 'application/json',
-        'HTTP-Referer': 'https://infold.f5.si',
-        'X-Title': 'INFOLD',
-      },
-      body: JSON.stringify(payload),
-    });
-  };
-
-  let resp = await doRequest(true);
-  // Some free models reject response_format. Retry once without it, but
-  // never switch to another model/provider.
-  if (resp.status === 400) {
-    resp = await doRequest(false);
+  let out;
+  try {
+    out = await env.AI.run(model, inputs);
+  } catch (err) {
+    const message = String((err && err.message) || err).slice(0, 300);
+    // Free-plan Neurons exhausted / throttled: never fall back to another
+    // model or provider, just surface a dedicated (retryable) error.
+    if (err && (err.status === 429 || /quota|neuron|rate.?limit|too many/i.test(message))) {
+      throw makeError('ai_quota_exceeded', `Workers AI quota/rate limit: ${message}`, 429);
+    }
+    throw makeError('ai_error', `Workers AI failed: ${message}`, 502);
   }
 
-  const raw = await resp.text().catch(() => '');
-  if (resp.status === 429) {
-    const retryAfter = resp.headers.get('retry-after') || '';
-    throw makeError('rate_limited', 'OpenRouter rate limit reached', 429, { retryAfter });
-  }
-  if (!resp.ok) {
-    throw makeError(
-      'upstream_error',
-      `OpenRouter API failed: HTTP ${resp.status} ${raw.slice(0, 300)}`,
-      resp.status === 401 ? 502 : 502
-    );
-  }
-
-  let data;
-  try { data = JSON.parse(raw); } catch (_) {
-    throw makeError('invalid_json', 'OpenRouter returned a non-JSON response', 502);
-  }
-  const choice = data && Array.isArray(data.choices) ? data.choices[0] : null;
-  const text = choice && choice.message ? choice.message.content : '';
-  if (!text) throw makeError('empty_response', 'OpenRouter returned an empty response', 502);
-  const usage = data.usage || {};
+  const text = extractAiText(out);
+  if (!text) throw makeError('empty_response', 'Workers AI returned an empty response', 502);
+  const usage = (out && out.usage) || {};
   return {
     parsed: parseJsonResponse(text),
     usage: {
-      prompt: Number(usage.prompt_tokens) || 0,
-      completion: Number(usage.completion_tokens) || 0,
+      prompt: Number(usage.prompt_tokens ?? usage.input_tokens ?? 0) || 0,
+      completion: Number(usage.completion_tokens ?? usage.output_tokens ?? 0) || 0,
     },
-    rawModel: data.model || model,
+    rawModel: (out && (out.model || out.rawModel)) || model,
   };
 }
 
@@ -741,8 +776,11 @@ async function callOpenRouter(env, model, item, sourceText, apiKey = '') {
 // ------------------------------------------------------------
 
 async function countToday(env) {
+  // needs_review (off-topic / insufficient info) is not a real generation,
+  // so it must not eat the daily article quota.
   const row = await env.DB.prepare(
-    'SELECT COUNT(*) AS c FROM ai_generations WHERE created_date = ?'
+    `SELECT COUNT(*) AS c FROM ai_generations
+     WHERE created_date = ? AND status != 'needs_review'`
   ).bind(jstDateStr()).first();
   return Number(row?.c) || 0;
 }
@@ -790,11 +828,13 @@ async function markNewsStatus(env, newsItemId, status) {
  */
 export async function generateFromNewsItem(env, newsItemId, options = {}) {
   const config = await getConfig(env);
-  if (!config.configured) throw makeError('not_configured', 'OpenRouter API key is not configured', 503);
+  // Worker generation now runs on Cloudflare Workers AI; no OpenRouter key
+  // is required and no OpenRouter HTTP request is made.
   if (!config.enabled && !options.ignoreEnabled) {
-    throw makeError('disabled', 'OpenRouter article generation is disabled', 409);
+    throw makeError('disabled', 'AI article generation is disabled', 409);
   }
-  if (!config.freeModel) throw makeError('free_model_required', 'Only :free models are allowed', 409);
+  const model = getWorkersAiModel(env);
+  if (!model) throw makeError('ai_not_configured', 'WORKERS_AI_MODEL is not configured', 503);
 
   const item = await getNewsItem(env, newsItemId);
   if (!item) throw makeError('not_found', 'News item not found', 404);
@@ -823,18 +863,13 @@ export async function generateFromNewsItem(env, newsItemId, options = {}) {
     }
   }
 
-  const modelCheck = await checkOpenRouterModel(env, config.model, config.apiKey);
-  if (!modelCheck.ok) {
-    throw makeError(modelCheck.error, modelCheck.message || 'Free model is not available', 503);
-  }
-
   let sourceText = String(item.raw_content || '').trim();
   if (sourceText.length < 180) {
     sourceText = await fetchSourceText(item.source_url);
   }
 
   try {
-    const result = await callOpenRouter(env, config.model, item, sourceText, config.apiKey);
+    const result = await callWorkersAi(env, model, item, sourceText);
     const article = validateGeneratedArticle(result.parsed, item);
     const markdown = blocksToMarkdown(article.content);
     const autoPublish = options.autoPublish !== undefined ? !!options.autoPublish : config.autoPublish;
@@ -866,7 +901,7 @@ export async function generateFromNewsItem(env, newsItemId, options = {}) {
       newsItemId: item.id,
       sourceUrl: item.source_url,
       sourceName: item.source_name,
-      model: config.model,
+      model,
       status: autoPublish ? 'published' : 'draft',
       title: article.title,
       lead: article.lead,
@@ -895,12 +930,18 @@ export async function generateFromNewsItem(env, newsItemId, options = {}) {
     };
   } catch (err) {
     const code = err && err.code ? err.code : 'generation_failed';
+    // Free-plan Neurons exhausted: skip only this generation, quietly.
+    // No fallback model/provider, and no failed generation record is written.
+    if (code === 'ai_quota_exceeded') {
+      await markNewsStatus(env, item.id, 'skipped').catch(() => {});
+      return { ok: false, skipped: true, reason: 'ai_quota_exceeded' };
+    }
     const message = String((err && err.message) || err).slice(0, 1000);
     await insertGeneration(env, {
       newsItemId: item.id,
       sourceUrl: item.source_url,
       sourceName: item.source_name,
-      model: config.model,
+      model,
       status: code === 'needs_review' ? 'needs_review' : 'failed',
       title: '',
       lead: '',
@@ -920,9 +961,9 @@ export async function generateFromNewsItem(env, newsItemId, options = {}) {
 /** Scheduled pipeline: choose one fresh candidate and publish/draft it. */
 export async function generateDailyArticle(env) {
   const config = await getConfig(env);
-  if (!config.configured) throw makeError('not_configured', 'OpenRouter API key is not configured', 503);
-  if (!config.enabled) throw makeError('disabled', 'OpenRouter article generation is disabled', 409);
-  if (!config.autoGenerate) throw makeError('auto_generate_disabled', 'OpenRouter auto generation is disabled', 409);
+  // Workers AI replaces OpenRouter here: no API key is needed.
+  if (!config.enabled) throw makeError('disabled', 'AI article generation is disabled', 409);
+  if (!config.autoGenerate) throw makeError('auto_generate_disabled', 'AI auto generation is disabled', 409);
 
   await syncNewsItems(env);
   // Scheduled posts only use Google News feeds; manual generation can still
@@ -960,56 +1001,49 @@ export async function listGenerations(env, limit = 50) {
   return rows.results || [];
 }
 
-/** Small connection test. It does not reveal the key. */
+/**
+ * Small connection test used by the admin AI studio.
+ * The export name/signature and response shape are unchanged, but the call
+ * now goes to Cloudflare Workers AI instead of OpenRouter.
+ */
 export async function testOpenRouter(env, modelOverride, apiKeyOverride) {
-  const config = await getConfig(env);
-  const apiKey = String(apiKeyOverride || '').trim() || config.apiKey;
-  if (!apiKey) {
-    return { ok: false, error: 'not_configured', message: 'OpenRouter API key is not configured' };
+  const model = getWorkersAiModel(env);
+  if (!env.AI || typeof env.AI.run !== 'function') {
+    return { ok: false, error: 'ai_not_configured', message: 'Workers AI binding (AI) is not configured' };
   }
-  const model = String(modelOverride || config.model).trim();
-  const check = await checkOpenRouterModel(env, model, apiKey);
-  if (!check.ok) return check;
+  if (!model) {
+    return { ok: false, error: 'ai_not_configured', message: 'WORKERS_AI_MODEL is not configured' };
+  }
 
+  let out;
   try {
-    const resp = await fetch(OPENROUTER_CHAT_URL, {
-      method: 'POST',
-      headers: {
-        Authorization: `Bearer ${apiKey}`,
-        'Content-Type': 'application/json',
-        'HTTP-Referer': 'https://infold.f5.si',
-        'X-Title': 'INFOLD',
-      },
-      body: JSON.stringify({
-        model,
-        messages: [{ role: 'user', content: 'Return exactly this JSON and nothing else: {"ok":true}' }],
-        temperature: 0,
-        // Reasoning models spend completion tokens on thinking first, so a
-        // tiny budget returns an empty message. Keep this generous.
-        max_tokens: 512,
-      }),
+    out = await env.AI.run(model, {
+      messages: [{ role: 'user', content: 'Return exactly this JSON and nothing else: {"ok":true}' }],
+      temperature: 0,
+      // Reasoning models spend completion tokens on thinking first.
+      max_completion_tokens: 2048,
     });
-    if (resp.status === 429) {
-      return { ok: true, model: check.model, name: check.name, warning: 'rate_limited' };
-    }
-    const raw = await resp.text().catch(() => '');
-    if (!resp.ok) {
-      return { ok: false, error: 'connection_failed', message: `HTTP ${resp.status} ${raw.replace(/\s+/g, ' ').slice(0, 200)}` };
-    }
-    let data = null;
-    try { data = JSON.parse(raw); } catch (_) { data = null; }
-    const choice = data && Array.isArray(data.choices) ? data.choices[0] : null;
-    const content = choice && choice.message ? choice.message.content : '';
-    if (!content) {
-      const finish = (choice && choice.finish_reason) || 'unknown';
-      return {
-        ok: false,
-        error: 'empty_response',
-        message: `HTTP 200 but the model returned no text (finish_reason: ${finish})`,
-      };
-    }
-    return { ok: true, model: check.model, name: check.name, free: true };
   } catch (err) {
-    return { ok: false, error: 'connection_failed', message: String((err && err.message) || err).slice(0, 300) };
+    const message = String((err && err.message) || err).slice(0, 300);
+    if (err && (err.status === 429 || /quota|neuron|rate.?limit|too many/i.test(message))) {
+      return { ok: true, model, name: model, warning: 'rate_limited' };
+    }
+    return { ok: false, error: 'connection_failed', message };
   }
+
+  const text = extractAiText(out);
+  if (!text) {
+    const finish = out && out.choices && out.choices[0] ? out.choices[0].finish_reason : 'unknown';
+    return {
+      ok: false,
+      error: 'empty_response',
+      message: `Workers AI returned no text (finish_reason: ${finish || 'unknown'})`,
+    };
+  }
+  return {
+    ok: true,
+    model: (out && (out.model || out.rawModel)) || model,
+    name: model,
+    free: true,
+  };
 }

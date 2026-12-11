@@ -14,7 +14,7 @@
 // ============================================================
 
 import { jstNow, jstDateStr, jstDateTime, nowISO } from './util.js';
-import { generateDailyArticle, isOpenRouterConfigured } from './openrouter.js';
+import { generateDailyArticle } from './openrouter.js';
 
 const CRON_START_MINUTES = 8 * 60; // 08:00 Asia/Tokyo
 const RETRY_INTERVAL_MINUTES = 30;
@@ -150,13 +150,20 @@ export async function runAutomationNow(env) {
 
 async function runPipeline(env, today, attemptCount) {
   try {
-    // OpenRouter is the primary AI writer when configured. If the key is
-    // absent, keep the legacy Gemini pipeline for existing deployments.
-    // When the key exists, never fall back to Gemini or a paid model:
-    // free-model failures are reported to the admin dashboard instead.
-    const result = (await isOpenRouterConfigured(env))
-      ? await generateDailyArticle(env)
-      : { articleId: await generateArticle(env) };
+    // Daily article writing always runs on Cloudflare Workers AI (Gemma).
+    // No OpenRouter key is required, and there is no fallback to Gemini,
+    // paid models, or another provider.
+    const result = await generateDailyArticle(env);
+    if (result && result.skipped) {
+      // Free-plan Neurons exhausted: skip this run quietly and let the
+      // existing retry window try again on a later tick.
+      const retryAt = new Date(Date.now() + RETRY_INTERVAL_MINUTES * 60000).toISOString();
+      await env.DB.prepare(
+        `UPDATE automation_state SET status = 'retrying', error = NULL,
+           next_retry_at = ?, updated_at = ? WHERE date = ?`
+      ).bind(retryAt, nowISO(), today).run();
+      return { ok: false, code: result.reason || 'ai_skipped', skipped: true };
+    }
     const articleId = result.articleId;
     await env.DB.prepare(
       `UPDATE automation_state SET status = 'success', article_id = ?, error = NULL, updated_at = ? WHERE date = ?`

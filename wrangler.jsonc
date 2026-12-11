@@ -19,14 +19,11 @@
   },
 
   // ---- Custom domain: infold.f5.si ----
-  // Zone "infold.f5.si" is added on Cloudflare (Free plan) and delegated via
-  // NS records at f5.si. A standard zone route (instead of custom_domain) is
-  // used because the zone already contains a proxied DNS record for the apex
-  // that blocks custom_domain attachment (API error 100117). The worker route
-  // takes precedence over that record's origin, so requests hit this Worker.
-  "routes": [
-    { "pattern": "infold.f5.si/*", "zone_id": "662ad7afb03d217498214a98af060b99" }
-  ],
+  // The route "infold.f5.si/* -> infold-news" already exists in Cloudflare
+  // and is intentionally managed from the dashboard, not wrangler.jsonc.
+  // Declaring it here makes wrangler re-write routes on every deploy, which
+  // fails with 403 for API tokens without Workers Routes:Edit permission.
+  // Removing the declaration does NOT remove the existing route.
 
   // ---- D1 databases ----
   // DB: existing news data (articles/users/sessions...). Never modify its
@@ -45,6 +42,13 @@
       "database_id": "a504013a-65a4-4fac-8565-071754eb1b7f"
     }
   ],
+
+  // ---- Cloudflare Workers AI (article generation / Gemma 4) ----
+  // The model id is a plain var so it can be changed without touching code;
+  // generation always reads env.WORKERS_AI_MODEL, never a hard-coded id.
+  "ai": {
+    "binding": "AI"
+  },
 
   // ---- R2 storage (binding name must be "IMAGES") ----
   // TEMPORARILY DISABLED: R2 is not enabled on this account yet.
@@ -69,6 +73,8 @@
 
   // ---- Plain vars (do NOT put secrets here) ----
   "vars": {
+    // Workers AI model used by the daily article generator (free tier).
+    "WORKERS_AI_MODEL": "@cf/google/gemma-4-26b-a4b-it",
     "GEMINI_MODEL": "gemini-flash-latest",
     // Translation model (separate from auto-posting). The API key itself must
     // be set as the secret TRANSLATION_API_KEY (wrangler secret put).

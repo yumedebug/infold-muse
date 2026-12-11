@@ -397,6 +397,7 @@ async function listArticles(env, url) {
   const page = clampInt(url.searchParams.get('page'), 1, 1000, 1);
   const limit = clampInt(url.searchParams.get('limit'), 1, 50, 12);
   const category = url.searchParams.get('category');
+  const source = url.searchParams.get('source');
   const featured = url.searchParams.get('featured') === '1' ? 1 : null;
   const exclude = url.searchParams.get('exclude');
 
@@ -405,6 +406,10 @@ async function listArticles(env, url) {
   if (category) {
     where.push('category = ?');
     params.push(category);
+  }
+  if (source) {
+    where.push('source_name = ?');
+    params.push(source);
   }
   if (featured !== null) {
     where.push('featured = ?');
