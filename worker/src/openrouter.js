@@ -48,9 +48,9 @@ const CATEGORY_ALIASES = {
 // enforced in the prompt, so even manual generation of another topic is
 // rejected with needs_review instead of producing an off-topic article.
 const TECH_TOPIC_WORDS = [
-  'テクノロジー', 'テック', 'it', 'ai', '人工知能', '生成ai', 'llm', 'chatgpt', 'gpt', 'gemini',
+  'テクノロジー', 'テック', '人工知能', '生成ai', 'llm', 'chatgpt', 'gpt', 'gemini',
   'windows', 'マイクロソフト', 'microsoft', 'copilot', 'android', 'サムスン', 'samsung', 'galaxy',
-  'iphone', 'ios', 'apple', 'アップル', 'mac', 'macbook', 'ipad', 'web', 'ウェブ', 'ブラウザ',
+  'iphone', 'ios', 'apple', 'アップル', 'macbook', 'ipad', 'ウェブ', 'ブラウザ',
   'programming', 'プログラミング', 'developer', 'github', 'python', 'javascript', 'typescript',
   '半導体', 'チップ', 'nvidia', 'intel', 'amd', 'gpu', 'cpu', 'クラウド', 'cloud', 'データセンター',
   'サーバー', 'セキュリティ', 'サイバー', 'スマホ', 'スマートフォン', 'ガジェット', 'ロボット',
@@ -62,7 +62,7 @@ function isTechnologyTopic(text) {
   const s = String(text || '').toLowerCase();
   if (!s) return false;
   if (TECH_TOPIC_WORDS.some((w) => s.includes(w))) return true;
-  return /(^|[^a-z])(ai|it|pc|ev|vr|ar|iot|5g|6g)([^a-z]|$)/.test(s);
+  return /(^|[^a-z])(ai|it|web|pc|ev|vr|ar|iot|5g|6g)([^a-z]|$)/.test(s);
 }
 
 export class OpenRouterError extends Error {
@@ -217,7 +217,7 @@ export async function getOpenRouterStatus(env) {
   let articleCounts = { drafts: 0, published: 0 };
   try {
     const r = await env.DB.prepare(
-      `SELECT COUNT(*) AS today,
+      `SELECT COALESCE(SUM(CASE WHEN status != 'needs_review' THEN 1 ELSE 0 END), 0) AS today,
          COALESCE(SUM(CASE WHEN status IN ('draft','published') THEN 1 ELSE 0 END), 0) AS success,
          COALESCE(SUM(CASE WHEN status = 'failed' THEN 1 ELSE 0 END), 0) AS failed,
          COALESCE(SUM(CASE WHEN status = 'needs_review' THEN 1 ELSE 0 END), 0) AS review
@@ -472,6 +472,7 @@ async function listGoogleNewsCandidates(env, limit = 6) {
   const rows = await env.DB.prepare(
     `SELECT n.* FROM ai_news_items n
      WHERE n.source_url LIKE 'https://news.google.com/%'
+       AND (n.status IS NULL OR n.status = 'new')
        AND NOT EXISTS (
          SELECT 1 FROM ai_generations g
          WHERE g.news_item_id = n.id AND g.status IN ('draft', 'published')
@@ -614,8 +615,13 @@ function validateGeneratedArticle(parsed, item) {
     throw makeError('invalid_json', 'OpenRouter returned invalid JSON', 502);
   }
   if (parsed.status === 'needs_review') {
-    throw makeError('needs_review', cleanText(parsed.reason, 1000) || 'Source information is insufficient', 422, {
-      editorialNotes: cleanText(parsed.reason, 1000),
+    const reason = cleanText(parsed.reason, 1000);
+    const japanese = reason === 'non_technology_news'
+      ? 'このニュースはテクノロジー分野ではないため、記事を生成しませんでした'
+      : '元情報が不足しているため、記事を生成しませんでした';
+    throw makeError('needs_review', japanese, 422, {
+      reasonCode: reason,
+      editorialNotes: reason || japanese,
     });
   }
 
@@ -755,6 +761,11 @@ async function callWorkersAi(env, model, item, sourceText) {
     if (err && (err.status === 429 || /quota|neuron|rate.?limit|too many/i.test(message))) {
       throw makeError('ai_quota_exceeded', `Workers AI quota/rate limit: ${message}`, 429);
     }
+    // 4002 is a transient model-routing failure on Workers AI, not a bad
+    // prompt or an exhausted quota. Keep the same model (no fallback).
+    if (/4002|could not route request to AI model/i.test(message)) {
+      throw makeError('ai_routing_error', `Workers AI routing error: ${message}`, 503);
+    }
     throw makeError('ai_error', `Workers AI failed: ${message}`, 502);
   }
 
@@ -842,7 +853,7 @@ export async function generateFromNewsItem(env, newsItemId, options = {}) {
   if (!options.force) {
     const existing = await env.DB.prepare(
       `SELECT id, article_id, status FROM ai_generations
-       WHERE news_item_id = ? AND status IN ('draft', 'published')
+       WHERE news_item_id = ? AND status IN ('draft', 'published', 'needs_review')
        ORDER BY id DESC LIMIT 1`
     ).bind(item.id).first();
     if (existing) {

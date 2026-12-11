@@ -279,6 +279,7 @@ async function handleAdmin(request, env, url, path, method) {
       return json({
         error: err.code || 'generation_failed',
         message: err.message || 'AI generation failed',
+        reasonCode: err.reasonCode || null,
         retryAfter: err.retryAfter || null,
       }, err.status || 502);
     }

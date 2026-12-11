@@ -3125,6 +3125,11 @@ body { font-size: 15px; line-height: 1.65; }
 /* Category rail is always 3 columns on desktop/tablet (base CSS used 4,
    which left a one-item last row and a long empty bar). With the ITFIS
    tile there are 9 items, so 3 x 3 fills every row exactly. */
+/* Admin loading shell + image placeholders */
+.admin-loading { padding: 40px; color: var(--muted); font-size: 14px; }
+.thumb, .feed-item .thumb { background: var(--bg-soft) !important; }
+.thumb img { background: var(--bg-soft); }
+
 @media (min-width: 1081px) {
   .cat-rail { grid-template-columns: repeat(3, minmax(0, 1fr)) !important; }
 }
@@ -3436,7 +3441,7 @@ const I18N = {
     'home.aboutPoint2Title': '読みやすい記事',
     'home.aboutPoint2': '長文でも快適に読めるタイポグラフィと、明確な情報階層。',
     'home.aboutPoint3Title': 'AIによる記事制作',
-    'home.aboutPoint3': 'OpenRouterの無料モデルを活用し、独自の視点で記事を執筆します。',
+    'home.aboutPoint3': 'Cloudflare Workers AI（Gemma 4）で記事本文を生成し、独自の視点でお届けします。',
     'home.aboutCta': 'すべての記事を見る',
     'notifications.title': '通知',
     'notifications.desc': '新着記事やINFOLDからのお知らせを確認できます。',
@@ -3467,8 +3472,8 @@ const I18N = {
     'notifications.pushIosHint': 'iPhone / iPad では「ホーム画面に追加」したアプリから通知を有効にしてください。',
     'admin.ai': 'AI記事生成',
     'admin.aiTitle': 'AI Article Studio',
-    'admin.aiDesc': 'OpenRouterの無料モデルで、RSSのニュースからINFOLD独自の記事を執筆します。',
-    'admin.aiStatus': 'API接続状態',
+    'admin.aiDesc': 'Cloudflare Workers AI（Gemma 4）で、RSSのニュースからINFOLD独自の記事を執筆します。',
+    'admin.aiStatus': 'AI接続状態',
     'admin.aiConfigured': '設定済み',
     'admin.aiNotConfigured': '未設定',
     'admin.aiProvider': 'プロバイダー',
@@ -3495,14 +3500,14 @@ const I18N = {
     'admin.aiNoNews': 'ニュースがありません。「ニュースを取得」を押してください。',
     'admin.aiNoHistory': '生成履歴はありません。',
     'admin.aiSelect': 'ニュースを選択してください。',
-    'admin.aiKeyNote': 'APIキーはこの画面から登録できます（Cloudflare D1に保存され、再表示はされません）。保存したキーが優先され、未設定のときは Cloudflare Secrets の OPENROUTER_API_KEY が使われます。',
+    'admin.aiKeyNote': 'APIキーは不要です。Workers AI のバインディングと環境変数 WORKERS_AI_MODEL を使用します。',
     'admin.aiApiKey': 'APIキー',
-    'admin.aiApiKeyPlaceholder': 'sk-or-v1-... を貼り付け',
-    'admin.aiApiKeySaved': '•••••••• 設定済み（変更する場合のみ入力）',
-    'admin.aiApiKeyStateSet': 'APIキーは設定済みです。変更するときだけ入力して保存してください。',
-    'admin.aiApiKeyStateEnv': '現在は Cloudflare Secrets の OPENROUTER_API_KEY を使用中です。保存するとこちらのキーが優先されます。',
-    'admin.aiApiKeyStateNone': 'APIキーが未設定です。上の欄に貼り付けて保存してください。',
-    'admin.aiFreeOnly': '無料モデル（:free / openrouter/free）のみ使用できます。',
+    'admin.aiApiKeyPlaceholder': '不要',
+    'admin.aiApiKeySaved': '',
+    'admin.aiApiKeyStateSet': 'APIキーは不要です。',
+    'admin.aiApiKeyStateEnv': 'Workers AI バインディングを使用中です。',
+    'admin.aiApiKeyStateNone': 'Workers AI の設定を確認してください。',
+    'admin.aiFreeOnly': 'モデルIDは環境変数 WORKERS_AI_MODEL で指定します（コード内に固定値はありません）。',
     'admin.aiGenerating': '生成中…',
     'admin.aiGenerated': '記事を生成しました',
     'admin.aiNeedsReview': '情報不足のため要確認になりました。',
@@ -3510,12 +3515,12 @@ const I18N = {
     'admin.aiEdit': '編集',
     'admin.aiView': 'プレビュー',
     'admin.aiSource': '元記事',
-    'admin.aiModelSourceEnv': '環境変数 OPENROUTER_MODEL が優先されています',
-    'admin.aiModelSourceSetting': '管理画面の設定を使用中',
+    'admin.aiModelSourceEnv': '環境変数 WORKERS_AI_MODEL を使用中',
+    'admin.aiModelSourceSetting': '環境変数 WORKERS_AI_MODEL を使用中',
     'admin.aiRateLimited': '無料枠の上限に達しました。時間をおいて再試行してください。',
     'admin.aiDailyReached': '1日の生成上限に達しました。',
-    'admin.aiNotConfiguredMsg': 'APIキーが未設定です。この画面で登録してください。',
-    'admin.aiTestConnection': 'OpenRouter接続テスト',
+    'admin.aiNotConfiguredMsg': 'Workers AI バインディングまたは WORKERS_AI_MODEL が未設定です。',
+    'admin.aiTestConnection': 'Workers AI 接続テスト',
     'admin.aiConfirmPublish': 'この記事を公開しますか？',
     'admin.aiGeneratedAt': '生成日時',
     'err.duplicateSlug': '同じスラッグの記事がすでに存在します。',
@@ -3675,7 +3680,7 @@ const I18N = {
     'admin.categories.deleteConfirm': 'このカテゴリを削除しますか？既存記事のカテゴリ表示は変更されません。',
     'admin.categories.empty': 'カテゴリがありません',
     'admin.settings.title': '自動投稿設定',
-    'admin.settings.desc': '毎日 08:00（Asia/Tokyo）にGoogle News RSSからニュースを取得し、Gemini API（gemini-flash-latest）で記事を自動生成して公開します。',
+    'admin.settings.desc': '毎日 08:00（JST）にGoogle News RSSからニュースを取得し、Workers AI（Gemma 4）で記事を自動生成して公開します。Gemini は翻訳などの補助処理で使用します。',
     'admin.settings.enabled': '自動投稿',
     'admin.settings.on': 'ON',
     'admin.settings.off': 'OFF',
@@ -3782,7 +3787,7 @@ const I18N = {
     'home.aboutPoint2Title': 'Readable journalism',
     'home.aboutPoint2': 'Clear hierarchy and typography designed for long-form reading.',
     'home.aboutPoint3Title': 'AI-assisted writing',
-    'home.aboutPoint3': 'Original articles written with OpenRouter free models.',
+    'home.aboutPoint3': 'Original articles written with Cloudflare Workers AI (Gemma 4).',
     'home.aboutCta': 'Browse all articles',
     'notifications.title': 'Notifications',
     'notifications.desc': 'Stay up to date with new articles and INFOLD announcements.',
@@ -3813,8 +3818,8 @@ const I18N = {
     'notifications.pushIosHint': 'On iPhone / iPad, enable notifications from the app you added to your home screen.',
     'admin.ai': 'AI Writing',
     'admin.aiTitle': 'AI Article Studio',
-    'admin.aiDesc': 'Draft original INFOLD articles from RSS news with an OpenRouter free model.',
-    'admin.aiStatus': 'API status',
+    'admin.aiDesc': 'Draft original INFOLD articles from RSS news with Cloudflare Workers AI (Gemma 4).',
+    'admin.aiStatus': 'AI status',
     'admin.aiConfigured': 'Configured',
     'admin.aiNotConfigured': 'Not configured',
     'admin.aiProvider': 'Provider',
@@ -3841,14 +3846,14 @@ const I18N = {
     'admin.aiNoNews': 'No news items yet. Press “Fetch news”.',
     'admin.aiNoHistory': 'No generation history yet.',
     'admin.aiSelect': 'Select a news item.',
-    'admin.aiKeyNote': 'You can set the API key right here. It is stored in Cloudflare D1 and never shown again. A saved key wins; when none is saved the OPENROUTER_API_KEY Workers Secret is used.',
+    'admin.aiKeyNote': 'No API key is needed. The Worker uses the AI binding and the WORKERS_AI_MODEL variable.',
     'admin.aiApiKey': 'API key',
-    'admin.aiApiKeyPlaceholder': 'Paste sk-or-v1-...',
-    'admin.aiApiKeySaved': '•••••••• saved (enter a value only to replace it)',
-    'admin.aiApiKeyStateSet': 'An API key is saved. Enter a new value only when you want to replace it.',
-    'admin.aiApiKeyStateEnv': 'Currently using the OPENROUTER_API_KEY Workers Secret. Saving a key here overrides it.',
-    'admin.aiApiKeyStateNone': 'No API key yet. Paste one above and save.',
-    'admin.aiFreeOnly': 'Only free models (:free or openrouter/free) are allowed.',
+    'admin.aiApiKeyPlaceholder': 'Not required',
+    'admin.aiApiKeySaved': '',
+    'admin.aiApiKeyStateSet': 'No API key is required.',
+    'admin.aiApiKeyStateEnv': 'Using the Workers AI binding.',
+    'admin.aiApiKeyStateNone': 'Check the Workers AI configuration.',
+    'admin.aiFreeOnly': 'The model ID comes from the WORKERS_AI_MODEL variable (never hard-coded).',
     'admin.aiGenerating': 'Generating…',
     'admin.aiGenerated': 'Article generated',
     'admin.aiNeedsReview': 'Marked for review because the source information was insufficient.',
@@ -3856,12 +3861,12 @@ const I18N = {
     'admin.aiEdit': 'Edit',
     'admin.aiView': 'Preview',
     'admin.aiSource': 'Source',
-    'admin.aiModelSourceEnv': 'OPENROUTER_MODEL environment variable is overriding this value',
-    'admin.aiModelSourceSetting': 'Using the value saved in the admin settings',
+    'admin.aiModelSourceEnv': 'Using the WORKERS_AI_MODEL variable',
+    'admin.aiModelSourceSetting': 'Using the WORKERS_AI_MODEL variable',
     'admin.aiRateLimited': 'The free-tier limit was reached. Try again later.',
     'admin.aiDailyReached': 'The daily generation limit was reached.',
-    'admin.aiNotConfiguredMsg': 'No API key configured yet. Add it on this screen.',
-    'admin.aiTestConnection': 'Test OpenRouter connection',
+    'admin.aiNotConfiguredMsg': 'The AI binding or WORKERS_AI_MODEL is not configured.',
+    'admin.aiTestConnection': 'Test Workers AI connection',
     'admin.aiConfirmPublish': 'Publish this article?',
     'admin.aiGeneratedAt': 'Generated at',
     'err.duplicateSlug': 'An article with this slug already exists.',
@@ -4021,7 +4026,7 @@ const I18N = {
     'admin.categories.deleteConfirm': 'Delete this category? Existing articles keep their category label.',
     'admin.categories.empty': 'No categories yet',
     'admin.settings.title': 'Automation Settings',
-    'admin.settings.desc': 'Every day at 08:00 (Asia/Tokyo), fetches news from Google News RSS and publishes an article generated with the Gemini API (gemini-flash-latest).',
+    'admin.settings.desc': 'Every day at 08:00 (JST), fetches news from Google News RSS and publishes an article generated with Workers AI (Gemma 4). Gemini remains in use for translation and other helper tasks.',
     'admin.settings.enabled': 'Auto-posting',
     'admin.settings.on': 'ON',
     'admin.settings.off': 'OFF',
@@ -5785,6 +5790,9 @@ function adminShell(active, contentHtml) {
 
 async function renderAdmin(app, path) {
   if (path === '/admin/login') return renderAdminLogin(app);
+  if (!app.childElementCount || !app.textContent.trim()) {
+    app.innerHTML = '<div class="container admin-layout"><div class="panel admin-loading">' + esc(t('common.loading')) + '</div></div>';
+  }
   const user = await requireAdmin();
   if (!user) return;
   // カテゴリ名（slug ではなく表示名）で一覧を出すため先に読み込む
@@ -5877,10 +5885,12 @@ async function renderAdminDashboard(app, user) {
     const today = at.today;
     $('#auto-body').innerHTML =
       '<div class="info-list">' +
-        '<div class="info-item"><div class="k">' + esc(t('admin.settings.todayStatus')) + '</div><div class="v">' + statusChip(today ? today.status : 'pending') + '<span class="small">' + esc(at.todayDate) + '</span></div></div>' +
-        '<div class="info-item"><div class="k">' + esc(t('admin.settings.time')) + '</div><div class="v">' + esc(at.settings.time + ' (' + at.settings.timezone + ')') + '</div></div>' +
+        '<div class="info-item"><div class="k">' + esc(t('admin.settings.todayStatus')) + '</div><div class="v">' +
+          (today ? statusChip(today.status) : '<span class="status-chip status-pending"><span class="sdot"></span>' + esc(t('admin.settings.noState')) + '</span>') +
+          '<span class="small">' + esc(at.todayDate) + '</span></div></div>' +
+        '<div class="info-item"><div class="k">' + esc(t('admin.settings.time')) + '</div><div class="v">' + esc(at.settings.time + ' JST (Asia/Tokyo)') + '</div></div>' +
         (today && today.attempt_count ? '<div class="info-item"><div class="k">' + esc(t('admin.settings.attemptCount')) + '</div><div class="v">' + today.attempt_count + '</div></div>' : '') +
-        (today && today.error ? '<div class="info-item"><div class="k">' + esc(t('admin.settings.error')) + '</div><div class="v" style="color:var(--danger)">' + esc(today.error) + '</div></div>' : '') +
+        (today && today.error ? '<div class="info-item"><div class="k">' + esc(t('admin.settings.error')) + '</div><div class="v" style="color:var(--danger)" title="' + esc(today.error) + '">' + esc(generationErrorText(today.error)) + '</div></div>' : '') +
       '</div>' +
       '<div class="panel-actions"><a class="btn btn-ghost btn-sm" data-nav="/admin/settings">' + esc(t('admin.settings.title')) + ' ' + icon('arrow-right', 14) + '</a></div>';
     const latest = res.latest || [];
@@ -6186,9 +6196,9 @@ async function refreshCategoriesForAdmin() {
   }
 }
 
-/* ---------------- admin: AI article studio (OpenRouter) ----------------
+/* ---------------- admin: AI article studio (Workers AI) ----------------
    PART 9: ダッシュボード / モデル設定 / 記事生成ワークスペース / 編集導線 / 生成履歴。
-   APIキーは Cloudflare Secrets にのみ存在し、この画面からは送信も表示もしない。*/
+   APIキーは不要。モデルは WORKERS_AI_MODEL から読み取る。*/
 function aiStatusChip(status) {
   const map = {
     draft: ['draft', 'admin.status.draft'],
@@ -6199,17 +6209,37 @@ function aiStatusChip(status) {
   const entry = map[status] || ['pending', 'admin.status.pending'];
   return '<span class="status-chip status-' + entry[0] + '"><span class="sdot"></span>' + esc(t(entry[1])) + '</span>';
 }
+const AI_ERROR_MESSAGES = {
+  non_technology_news: 'テクノロジー分野ではないため記事を生成しませんでした',
+  insufficient_information: '元情報が不足しているため記事を生成しませんでした',
+  ai_quota_exceeded: 'Workers AI の無料枠（Neurons）を使い切りました。時間をおいて再試行してください。',
+  ai_routing_error: 'Workers AI のモデルルーティングが一時的に失敗しました。再試行してください。',
+  ai_error: 'Workers AI の呼び出しに失敗しました。再試行してください。',
+  ai_not_configured: 'Workers AI のバインディングまたは WORKERS_AI_MODEL が未設定です。',
+  empty_response: 'AI が空の応答を返しました。再試行してください。',
+  invalid_json: 'AI の出力が JSON として解析できませんでした。',
+  invalid_output: 'AI の出力が記事の形式を満たしていませんでした。',
+  rate_limited: '無料枠の上限に達しました。時間をおいて再試行してください。',
+  daily_limit_reached: '1日の生成上限に達しました。',
+  not_configured: 'Workers AI の設定を確認してください。',
+  needs_review: '要確認：記事の根拠が不足しているため、自動公開を止めました。',
+};
 function aiErrorText(err) {
   const code = (err && err.data && err.data.error) || '';
   const detail = (err && err.data && err.data.message) || '';
+  const reason = (err && err.data && err.data.reasonCode) || '';
   if (err && err.isNetwork) return t('toast.network');
-  if (code === 'rate_limited') return t('admin.aiRateLimited');
-  if (code === 'daily_limit_reached') return t('admin.aiDailyReached');
-  if (code === 'not_configured') return t('admin.aiNotConfiguredMsg');
-  if (code === 'needs_review') return t('admin.aiNeedsReview');
-  if (code === 'free_model_required' || code === 'not_free_model') return t('admin.aiFreeOnly');
-  if (code === 'model_unavailable') return t('admin.aiTestFail') + (detail ? ' — ' + detail : '');
-  return detail || t('toast.error');
+  if (reason && AI_ERROR_MESSAGES[reason]) return AI_ERROR_MESSAGES[reason];
+  if (code && AI_ERROR_MESSAGES[code]) return AI_ERROR_MESSAGES[code];
+  if (detail && AI_ERROR_MESSAGES[detail]) return AI_ERROR_MESSAGES[detail];
+  if (detail && !/^(ai_|non_technology_news|insufficient)/.test(detail)) return detail;
+  return t('toast.error');
+}
+function generationErrorText(error) {
+  if (!error) return '—';
+  if (AI_ERROR_MESSAGES[error]) return AI_ERROR_MESSAGES[error];
+  const match = String(error).match(/^(non_technology_news|insufficient_information|ai_quota_exceeded|ai_routing_error|ai_error|ai_not_configured|empty_response|invalid_json|invalid_output)$/);
+  return match ? AI_ERROR_MESSAGES[match[1]] : String(error);
 }
 
 async function renderAdminAI(app) {
@@ -6227,8 +6257,7 @@ async function renderAdminAI(app) {
     '<div class="panel">',
       '<div class="panel-head"><h2>' + esc(t('admin.aiStatus')) + '</h2><span class="ai-note" id="ai-model-note" style="margin:0"></span></div>',
       '<div class="ai-form">',
-        '<label class="field field-wide">' + esc(t('admin.aiApiKey')) + '<input class="input" id="ai-api-key" type="password" autocomplete="off" spellcheck="false" placeholder="' + esc(t('admin.aiApiKeyPlaceholder')) + '"></label>',
-        '<label class="field">' + esc(t('admin.aiModel')) + '<input class="input" id="ai-model" spellcheck="false" placeholder="openrouter/free"><span class="hint">' + esc(t('admin.aiFreeOnly')) + '</span></label>',
+        '<label class="field field-wide">' + esc(t('admin.aiModel')) + '<input class="input" id="ai-model" spellcheck="false" readonly><span class="hint">' + esc(t('admin.aiFreeOnly')) + '</span></label>',
         '<label class="field">' + esc(t('admin.aiDailyLimit')) + '<input class="input" id="ai-limit" type="number" min="1" max="100"></label>',
       '</div>',
       '<div class="ai-toggles">',
@@ -6241,7 +6270,6 @@ async function renderAdminAI(app) {
         '<button class="btn btn-ghost btn-sm" id="ai-test">' + esc(t('admin.aiTest')) + '</button>',
       '</div>',
       '<div class="ai-test-result" id="ai-test-result" style="display:none"></div>',
-      '<p class="ai-note" id="ai-key-state"></p>',
       '<p class="ai-note">' + esc(t('admin.aiKeyNote')) + '</p>',
     '</div>',
     '<div class="panel">',
@@ -6290,19 +6318,6 @@ async function renderAdminAI(app) {
     $('#ai-auto-publish').checked = !!s.autoPublish;
     const note = $('#ai-model-note');
     if (note) note.textContent = s.modelSource === 'env' ? t('admin.aiModelSourceEnv') : t('admin.aiModelSourceSetting');
-    const keyEl = $('#ai-api-key');
-    if (keyEl) {
-      keyEl.value = '';
-      keyEl.placeholder = s.apiKeySource === 'setting'
-        ? t('admin.aiApiKeySaved')
-        : t('admin.aiApiKeyPlaceholder');
-    }
-    const keyState = $('#ai-key-state');
-    if (keyState) {
-      keyState.textContent = s.apiKeySource === 'env'
-        ? t('admin.aiApiKeyStateEnv')
-        : (s.apiKeySet ? t('admin.aiApiKeyStateSet') : t('admin.aiApiKeyStateNone'));
-    }
     if (!s.configured) {
       const res = $('#ai-test-result');
       if (res) { res.style.display = ''; res.className = 'ai-test-result err'; res.textContent = t('admin.aiNotConfiguredMsg'); }
@@ -6360,7 +6375,9 @@ async function renderAdminAI(app) {
       '<th style="text-align:right">' + esc(t('admin.articlesTable.actions')) + '</th>' +
       '</tr></thead><tbody>' + rows.map((g) => {
         const src = g.source_url ? '<a href="' + esc(safeUrl(g.source_url) || '#') + '" target="_blank" rel="noopener noreferrer" style="font-size:12.5px">' + esc(g.source_name || hostName(g.source_url)) + '</a>' : esc(g.source_name || '—');
-        const label = g.title ? esc(g.title) : (g.error ? esc(g.error) : '—');
+        const label = g.title
+          ? esc(g.title)
+          : (g.error ? '<span title="' + esc(g.error) + '">' + esc(generationErrorText(g.error)) + '</span>' : '—');
         return '<tr>' +
           '<td style="white-space:nowrap">' + esc(fmtDate(g.created_at, true)) + '</td>' +
           '<td style="max-width:240px">' + src + '</td>' +
@@ -6418,16 +6435,12 @@ async function renderAdminAI(app) {
     const btn = $('#ai-save');
     btn.disabled = true;
     try {
-      const keyEl = $('#ai-api-key');
-      const apiKey = keyEl ? keyEl.value.trim() : '';
       const payload = {
-        model: $('#ai-model').value.trim(),
         dailyLimit: Number($('#ai-limit').value) || 1,
         enabled: $('#ai-enabled').checked,
         autoGenerate: $('#ai-auto-generate').checked,
         autoPublish: $('#ai-auto-publish').checked,
       };
-      if (apiKey) payload.apiKey = apiKey;
       status = await api.post('/api/admin/ai/settings', payload);
       drawStatus();
       fillForm();
@@ -6440,17 +6453,12 @@ async function renderAdminAI(app) {
   $('#ai-test').onclick = async () => {
     const btn = $('#ai-test');
     const box = $('#ai-test-result');
-    const model = $('#ai-model').value.trim();
-    const typedKey = $('#ai-api-key') ? $('#ai-api-key').value.trim() : '';
     btn.disabled = true;
     box.style.display = '';
     box.className = 'ai-test-result';
     box.textContent = t('common.loading');
     try {
-      const testBody = {};
-      if (model) testBody.model = model;
-      if (typedKey) testBody.apiKey = typedKey;
-      const res = await api.post('/api/admin/ai/test', testBody);
+      const res = await api.post('/api/admin/ai/test', {});
       if (res && res.ok) {
         box.className = 'ai-test-result ok';
         box.textContent = t('admin.aiTestOk') + ' — ' + (res.model || '') + (res.warning ? ' (' + t('admin.aiRateLimited') + ')' : '');
@@ -6532,7 +6540,7 @@ async function renderAdminSettings(app) {
     label.textContent = t(data.enabled ? 'admin.settings.on' : 'admin.settings.off');
     label.className = 'badge ' + (data.enabled ? 'badge-ok' : 'badge-neutral');
     $('#info-list').innerHTML = [
-      [t('admin.settings.time'), esc(data.settings.time + ' (Asia/Tokyo)')],
+      [t('admin.settings.time'), esc(data.settings.time + ' JST (Asia/Tokyo)')],
       [t('admin.settings.timezone'), esc(data.settings.timezone)],
       [t('admin.settings.dailyCount'), esc(String(data.settings.dailyCount))],
       [t('admin.settings.model'), esc(data.settings.model)],
@@ -6549,11 +6557,17 @@ async function renderAdminSettings(app) {
         '<div class="info-item"><div class="k">' + esc(t('admin.settings.nextRetry')) + '</div><div class="v" style="font-size:13.5px">' + esc(today.next_retry_at ? fmtDate(today.next_retry_at, true) : '—') + '</div></div>' +
         '<div class="info-item"><div class="k">' + esc(t('admin.settings.attemptCount')) + '</div><div class="v">' + today.attempt_count + '</div></div>');
       if (today.error) {
-        $('#run-now-hint').textContent = t('admin.settings.error') + ': ' + today.error;
+        $('#run-now-hint').textContent = t('admin.settings.error') + ': ' + generationErrorText(today.error);
+        $('#run-now-hint').title = String(today.error);
         $('#run-now-hint').style.color = 'var(--danger)';
       }
       if (today.status === 'success') {
         $('#run-now-hint').textContent = t('automation.alreadyDone');
+      }
+      if (!data.enabled && today.status === 'retrying') {
+        $('#run-now-hint').textContent = '自動投稿はOFFです。表示は前回の再試行状態が残っています。';
+        $('#run-now-hint').title = String(today.error || '');
+        $('#run-now-hint').style.color = 'var(--muted)';
       }
     }
   };
