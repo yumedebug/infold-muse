@@ -66,6 +66,103 @@ import {
 const MAX_UPLOAD_BYTES = 5 * 1024 * 1024; // 5 MB
 const ALLOWED_UPLOAD_TYPES = ['image/png', 'image/jpeg', 'image/jpg', 'image/webp', 'image/gif'];
 
+// Canonical public origin for sitemaps, feeds and robots.
+const SITE_ORIGIN = 'https://infold.amula.me';
+
+function xmlEscape(value) {
+  return String(value == null ? '' : value)
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&apos;');
+}
+
+function textExcerpt(value) {
+  return String(value == null ? '' : value)
+    .replace(/<[^>]*>/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim()
+    .slice(0, 240);
+}
+
+const ROBOTS_TXT = [
+  'User-agent: *',
+  'Allow: /',
+  'Disallow: /admin',
+  'Disallow: /api/',
+  `Sitemap: ${SITE_ORIGIN}/sitemap.xml`,
+  '',
+].join('\n');
+
+/** One D1 query builds the whole sitemap (home + categories + published posts). */
+async function sitemapResponse(env) {
+  const res = await env.DB.prepare(
+    `SELECT '/' AS path,
+            COALESCE((SELECT MAX(COALESCE(updated_at, published_at)) FROM articles
+                      WHERE status = 'published'), datetime('now')) AS lastmod,
+            -1 AS kind
+     UNION ALL
+     SELECT '/category/' || slug AS path, created_at AS lastmod, 0 AS kind FROM categories
+     UNION ALL
+     SELECT '/article/' || id AS path, COALESCE(updated_at, published_at) AS lastmod, 1 AS kind
+       FROM articles WHERE status = 'published'
+     ORDER BY kind, path`
+  ).all();
+  const entries = (res.results || []).map((row) => {
+    const loc = xmlEscape(SITE_ORIGIN + row.path);
+    const lastmod = row.lastmod
+      ? `<lastmod>${xmlEscape(new Date(row.lastmod).toISOString())}</lastmod>`
+      : '';
+    return `<url><loc>${loc}</loc>${lastmod}</url>`;
+  }).join('');
+  const body = `<?xml version="1.0" encoding="UTF-8"?>\n` +
+    `<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">${entries}</urlset>`;
+  return new Response(body, {
+    status: 200,
+    headers: {
+      'Content-Type': 'application/xml; charset=utf-8',
+      'Cache-Control': 'public, max-age=3600',
+    },
+  });
+}
+
+/** Latest published articles as an RSS 2.0 feed. */
+async function rssResponse(env) {
+  const res = await env.DB.prepare(
+    `SELECT id, title, description, content, published_at, updated_at
+       FROM articles WHERE status = 'published'
+      ORDER BY published_at DESC, id DESC LIMIT 50`
+  ).all();
+  const items = (res.results || []).map((a) => {
+    const link = `${SITE_ORIGIN}/article/${a.id}`;
+    const description = textExcerpt(a.description || a.content) || 'INFOLDの記事を読む';
+    const pubDate = new Date(a.published_at || a.updated_at || Date.now()).toUTCString();
+    return `<item>` +
+      `<title>${xmlEscape(a.title || '')}</title>` +
+      `<link>${xmlEscape(link)}</link>` +
+      `<description>${xmlEscape(description)}</description>` +
+      `<pubDate>${xmlEscape(pubDate)}</pubDate>` +
+      `<guid isPermaLink="true">${xmlEscape(link)}</guid>` +
+      `</item>`;
+  }).join('');
+  const body = `<?xml version="1.0" encoding="UTF-8"?>\n` +
+    `<rss version="2.0"><channel>` +
+    `<title>INFOLD</title>` +
+    `<link>${SITE_ORIGIN}/</link>` +
+    `<description>IT・AI・テクノロジーの最新ニュースをお届けするINFOLDのRSSフィードです。</description>` +
+    `<language>ja</language>` +
+    items +
+    `</channel></rss>`;
+  return new Response(body, {
+    status: 200,
+    headers: {
+      'Content-Type': 'application/rss+xml; charset=utf-8',
+      'Cache-Control': 'public, max-age=3600',
+    },
+  });
+}
+
 export default {
   async fetch(request, env, ctx) {
     const url = new URL(request.url);
@@ -127,6 +224,27 @@ export default {
         }
         return new Response(pwaResp.body, { status: pwaResp.status, headers: pwaHeaders });
       }
+
+      // ---- SEO / feed endpoints (must run before the SPA fallback) ----
+      // HEAD is treated like GET so monitoring/curl -I sees the real headers.
+      const seoRead = method === 'GET' || method === 'HEAD';
+      const headSafe = (resp) => method === 'HEAD'
+        ? new Response(null, { status: resp.status, headers: resp.headers })
+        : resp;
+      if (seoRead && path === '/robots.txt') {
+        return headSafe(new Response(ROBOTS_TXT, {
+          status: 200,
+          headers: {
+            'Content-Type': 'text/plain; charset=utf-8',
+            'Cache-Control': 'public, max-age=3600',
+          },
+        }));
+      }
+      if (seoRead && path === '/sitemap.xml') return headSafe(await sitemapResponse(env));
+      if (seoRead && path === '/feed') {
+        return headSafe(Response.redirect(`${SITE_ORIGIN}/rss.xml`, 301));
+      }
+      if (seoRead && path === '/rss.xml') return headSafe(await rssResponse(env));
 
       // ---- Static assets (SPA) ----
       if (method === 'GET' && env.ASSETS) {
