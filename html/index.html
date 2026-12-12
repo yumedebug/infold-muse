@@ -3145,25 +3145,20 @@ body { font-size: 15px; line-height: 1.65; }
 }
 
 /* ---------- custom cursor ---------- */
-.cursor-dot, .cursor-ring {
+.cursor-arrow {
   position: fixed; top: 0; left: 0; z-index: 9999;
-  pointer-events: none; border-radius: 50%;
-  transform: translate(-50%, -50%);
-  opacity: 0; transition: opacity .18s ease;
+  width: 30px; height: 38px;
+  pointer-events: none;
+  opacity: 0;
+  transform-origin: 4px 2px;
+  transition: opacity .18s ease, scale .18s ease, filter .18s ease;
+  filter: drop-shadow(0 2px 6px rgba(0, 0, 0, .45));
 }
-.cursor-dot { width: 6px; height: 6px; background: var(--primary); }
-.cursor-ring {
-  width: 34px; height: 34px;
-  border: 1.5px solid color-mix(in srgb, var(--primary) 75%, transparent);
-  transition: opacity .18s ease, width .18s ease, height .18s ease,
-    background-color .18s ease, border-color .18s ease;
+.cursor-arrow.is-hover {
+  scale: 1.28;
+  filter: drop-shadow(0 0 10px color-mix(in srgb, var(--primary) 80%, transparent));
 }
-.cursor-ring.is-hover {
-  width: 52px; height: 52px;
-  background: color-mix(in srgb, var(--primary) 14%, transparent);
-  border-color: var(--primary);
-}
-.cursor-ring.is-down { width: 26px; height: 26px; }
+.cursor-arrow.is-down { scale: .88; }
 html.has-custom-cursor, html.has-custom-cursor * { cursor: none !important; }
 html.has-custom-cursor input, html.has-custom-cursor textarea,
 html.has-custom-cursor select { cursor: auto !important; }
@@ -6950,46 +6945,39 @@ render();
 /* ---------------- custom cursor ---------------- */
 (function initCustomCursor() {
   if (!window.matchMedia || !window.matchMedia('(pointer: fine)').matches) return;
-  const dot = document.createElement('div');
-  dot.className = 'cursor-dot';
-  const ring = document.createElement('div');
-  ring.className = 'cursor-ring';
-  document.body.appendChild(ring);
-  document.body.appendChild(dot);
+  const arrow = document.createElement('div');
+  arrow.className = 'cursor-arrow';
+  arrow.innerHTML =
+    '<svg width="30" height="38" viewBox="0 0 30 38" aria-hidden="true">' +
+    '<path d="M4 2 C4 2 24 22 24 22 C24 22 16.5 23.5 14 24 C16 28 18.5 33 18.5 33 ' +
+    'C18.5 33 13.5 35.5 13.5 35.5 C13.5 35.5 10.5 29 8.5 25.5 C6.5 27.5 4 30 4 30 Z" ' +
+    'fill="var(--primary)" stroke="rgba(0,0,0,.55)" stroke-width="1.6" stroke-linejoin="round"/></svg>';
+  document.body.appendChild(arrow);
   document.documentElement.classList.add('has-custom-cursor');
 
-  let mx = -100, my = -100, rx = -100, ry = -100, visible = false;
+  let mx = -100, my = -100, visible = false;
   const show = (v) => {
     visible = v;
-    dot.style.opacity = v ? '1' : '0';
-    ring.style.opacity = v ? '1' : '0';
+    arrow.style.opacity = v ? '1' : '0';
   };
   document.addEventListener('mousemove', (e) => {
     mx = e.clientX; my = e.clientY;
-    dot.style.left = mx + 'px';
-    dot.style.top = my + 'px';
-    if (!visible) { rx = mx; ry = my; show(true); }
+    arrow.style.transform = 'translate(' + (mx - 4) + 'px,' + (my - 2) + 'px)';
+    if (!visible) show(true);
   }, { passive: true });
   document.addEventListener('mouseleave', () => show(false));
   window.addEventListener('blur', () => show(false));
-  document.addEventListener('mousedown', () => ring.classList.add('is-down'));
-  document.addEventListener('mouseup', () => ring.classList.remove('is-down'));
+  document.addEventListener('mousedown', () => arrow.classList.add('is-down'));
+  document.addEventListener('mouseup', () => arrow.classList.remove('is-down'));
   document.addEventListener('mouseover', (e) => {
     const t = e.target;
     const hoverable = t.closest && t.closest('a, button, [data-nav], [data-action], label, summary, [role="button"]');
     const textField = t.closest && t.closest('input, textarea, select');
-    ring.classList.toggle('is-hover', !!hoverable && !textField);
+    arrow.classList.toggle('is-hover', !!hoverable && !textField);
     if (textField) show(false);
     else if (!visible && mx >= 0) show(true);
   }, { passive: true });
 
-  (function loop() {
-    rx += (mx - rx) * 0.2;
-    ry += (my - ry) * 0.2;
-    ring.style.left = rx + 'px';
-    ring.style.top = ry + 'px';
-    requestAnimationFrame(loop);
-  })();
 })();
 
 /* ---------------- PWA: Service Worker 登録 ---------------- */
