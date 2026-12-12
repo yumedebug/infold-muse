@@ -3209,6 +3209,10 @@ body { font-size: 15px; line-height: 1.65; }
    INFOLD — single-file frontend (public site + admin CMS)
    ============================================================ */
 
+/* Canonical domain: meta/share URLs must not follow the request host.
+   Declared at the top because absUrl() is called during initial setup. */
+const CANONICAL_ORIGIN = 'https://infold.f5.si';
+
 /* ---------------- state ---------------- */
 const state = {
   lang: localStorage.getItem('infold_lang') || 'ja',
@@ -3343,8 +3347,6 @@ function toLocalInput(iso) {
   const p = (n) => String(n).padStart(2, '0');
   return d.getFullYear() + '-' + p(d.getMonth() + 1) + '-' + p(d.getDate()) + 'T' + p(d.getHours()) + ':' + p(d.getMinutes());
 }
-/* Canonical domain: meta/share URLs must not follow the request host. */
-const CANONICAL_ORIGIN = 'https://infold.f5.si';
 function absUrl(p) {
   if (/^https?:/i.test(p)) return p;
   if (location.protocol === 'file:') return '';
