@@ -20,7 +20,7 @@ const state = {
 };
 
 /* OGP: 記事に画像が無いときの共通カード画像（html/ogp.png） */
-const SITE_OG_IMAGE = 'https://infold.amula.me/ogp.png';
+const SITE_OG_IMAGE = 'https://infold.f5.si/ogp.png';
 
 const $ = (sel, root) => (root || document).querySelector(sel);
 const $$ = (sel, root) => Array.from((root || document).querySelectorAll(sel));

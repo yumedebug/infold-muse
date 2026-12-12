@@ -18,13 +18,13 @@
 <meta property="og:type" content="website">
 <meta property="og:title" content="INFOLD">
 <meta property="og:description" content="IT・AI・テクノロジーの最新ニュースを毎日お届け">
-<meta property="og:url" content="https://infold.amula.me/">
-<meta property="og:image" content="https://infold.amula.me/ogp.png">
+<meta property="og:url" content="https://infold.f5.si/">
+<meta property="og:image" content="https://infold.f5.si/ogp.png">
 <meta property="og:image:width" content="1200">
 <meta property="og:image:height" content="630">
 <meta property="og:image:alt" content="INFOLD | Technology, Clearly.">
 <meta name="twitter:card" content="summary_large_image">
-<meta name="twitter:image" content="https://infold.amula.me/ogp.png">
+<meta name="twitter:image" content="https://infold.f5.si/ogp.png">
 <meta name="twitter:title" content="INFOLD | Technology, Clearly.">
 <meta name="twitter:description" content="INFOLDは、IT・AI・テクノロジーの最新ニュースを分野ごとに整理して届けるニュースメディアです。Technology, Clearly.">
 <meta name="adring-site-verification" content="adring_vrf_nPVgXi0J8fch-9_u1qDOMu3NiTT0AKue">
@@ -3343,10 +3343,12 @@ function toLocalInput(iso) {
   const p = (n) => String(n).padStart(2, '0');
   return d.getFullYear() + '-' + p(d.getMonth() + 1) + '-' + p(d.getDate()) + 'T' + p(d.getHours()) + ':' + p(d.getMinutes());
 }
+/* Canonical domain: meta/share URLs must not follow the request host. */
+const CANONICAL_ORIGIN = 'https://infold.f5.si';
 function absUrl(p) {
   if (/^https?:/i.test(p)) return p;
   if (location.protocol === 'file:') return '';
-  return location.origin + (p.startsWith('/') ? p : '/' + p);
+  return CANONICAL_ORIGIN + (p.startsWith('/') ? p : '/' + p);
 }
 const CATEGORY_FALLBACK_NAMES = {
   ai: ['AI', 'AI'], it: ['IT', 'IT'], technology: ['テクノロジー', 'Technology'],
@@ -5019,7 +5021,7 @@ async function renderArticleDetail(app, id) {
     const a = res.article;
     setDocMeta(a.title + ' | INFOLD', a.description || '', a.thumbnail, '/article/' + a.id);
     const img = thumbSrc(a.thumbnail);
-    const shareUrl = location.origin + '/article/' + a.id;
+    const shareUrl = CANONICAL_ORIGIN + '/article/' + a.id;
     const shareText = a.title;
     const shareEnc = (v) => encodeURIComponent(v);
     app.innerHTML = `
@@ -6619,7 +6621,7 @@ document.addEventListener('keydown', (e) => {
 });
 /* 共有用: 現在の記事URLをクリップボードへ（非HTTPS環境のフォールバック付き） */
 async function copyCurrentLink() {
-  const url = location.href;
+  const url = CANONICAL_ORIGIN + location.pathname + location.search;
   try {
     if (navigator.clipboard && window.isSecureContext) {
       await navigator.clipboard.writeText(url);
@@ -6699,7 +6701,7 @@ document.addEventListener('click', (e) => {
     case 'share-instagram': {
       // Instagram は Web 共有URLを持たないため、ネイティブ共有 → リンクコピーで対応
       if (navigator.share) {
-        navigator.share({ title: document.title, url: location.href }).catch(() => {});
+        navigator.share({ title: document.title, url: CANONICAL_ORIGIN + location.pathname + location.search }).catch(() => {});
         break;
       }
       copyCurrentLink().then((ok) => {

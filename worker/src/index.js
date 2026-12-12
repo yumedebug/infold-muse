@@ -66,8 +66,9 @@ import {
 const MAX_UPLOAD_BYTES = 5 * 1024 * 1024; // 5 MB
 const ALLOWED_UPLOAD_TYPES = ['image/png', 'image/jpeg', 'image/jpg', 'image/webp', 'image/gif'];
 
-// Canonical public origin for sitemaps, feeds and robots.
-const SITE_ORIGIN = 'https://infold.amula.me';
+// Canonical public origin (decided 2026-12-12).
+const SITE_ORIGIN = 'https://infold.f5.si';
+const LEGACY_HOSTS = new Set(['infold.amula.me', 'infold-news.nknk.workers.dev']);
 
 function xmlEscape(value) {
   return String(value == null ? '' : value)
@@ -168,6 +169,17 @@ export default {
     const url = new URL(request.url);
     const path = url.pathname;
     const method = request.method;
+
+    // Canonical host + HTTPS. Applied before everything else (including
+    // /api/) so old domains and plain HTTP never reach the app. The frontend
+    // calls APIs with relative paths, and no client in this repo targets the
+    // legacy hosts directly.
+    if (LEGACY_HOSTS.has(url.hostname.toLowerCase()) || url.protocol === 'http:') {
+      const target = new URL(url.toString());
+      target.protocol = 'https:';
+      target.host = 'infold.f5.si';
+      return Response.redirect(target.toString(), 301);
+    }
 
     try {
       // ---- API ----
@@ -944,7 +956,7 @@ async function adminDeleteCategory(env, path) {
 // X のクローラーは JavaScript を実行しないため、Workers 側で D1 から
 // 記事情報を引き、HTML の <head> に meta を埋め込んで返す。
 // ・canonical / og:url / 画像URL は「実際にアクセスされたホスト」の絶対URL
-//   （infold.amula.me / infold.f5.si / infold-news.nknk.workers.dev 共通）
+//   （正規ドメイン https://infold.f5.si に統一）
 // ・記事 / カテゴリ / 記事一覧 / ホームでタイトル・説明・画像を切り替える
 // ・画像が無い / 不正な場合は INFOLD ブランド画像 (1200x630) にフォールバック
 // ============================================================
@@ -999,7 +1011,9 @@ function textOr(value, fallback, max) {
 
 /** パスごとのカード情報を作る（D1 は読める範囲で失敗を無視） */
 async function buildCardMeta(env, url, path) {
-  const origin = url.origin;
+  // Always use the canonical origin, never the request host (workers.dev
+  // or an old domain would otherwise leak into canonical / og:url).
+  const origin = SITE_ORIGIN;
   const brandImage = origin + FALLBACK_IMAGE_PATH;
   const meta = {
     type: 'website',

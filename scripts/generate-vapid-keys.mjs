@@ -42,6 +42,6 @@ console.log('  wrangler secret put VAPID_PRIVATE_KEY');
 console.log(`  # ${b64url(privateKey)}`);
 console.log('');
 console.log('  wrangler secret put VAPID_SUBJECT');
-console.log('  # mailto:you@example.com  (or https://infold.amula.me/)');
+console.log('  # mailto:you@example.com  (or https://infold.f5.si/)');
 console.log('');
 console.log('Keep the private key secret. Replacing the pair invalidates existing subscriptions.');
