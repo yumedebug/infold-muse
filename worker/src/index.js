@@ -10,6 +10,7 @@
 // ============================================================
 
 import { json, clampInt, nowISO, readBodyJson, slugify, isSecureRequest } from './util.js';
+import { OG_IMAGES } from './og-images.js';
 import {
   verifyPassword,
   createSession,
@@ -182,6 +183,20 @@ export default {
     }
 
     try {
+      // ---- category OG images ----
+      const ogMatch = /^\/og\/([a-z]+)\.png$/.exec(path);
+      if (method === 'GET' && ogMatch && OG_IMAGES[ogMatch[1]]) {
+        const binary = atob(OG_IMAGES[ogMatch[1]]);
+        const bytes = new Uint8Array(binary.length);
+        for (let i = 0; i < binary.length; i++) bytes[i] = binary.charCodeAt(i);
+        return new Response(bytes, {
+          headers: {
+            'Content-Type': 'image/png',
+            'Cache-Control': 'public, max-age=31536000, immutable',
+          },
+        });
+      }
+
       // ---- API ----
       if (path.startsWith('/api')) {
         if (method === 'GET' && path.startsWith('/api/images/')) {
@@ -962,6 +977,13 @@ async function adminDeleteCategory(env, path) {
 // ============================================================
 const SITE_NAME = 'INFOLD';
 const FALLBACK_IMAGE_PATH = '/ogp.png';
+// 画像のない記事のリンク画像: カテゴリ色グラデーションの INFOLD 画像
+// （サムネイルの SVG と同じデザインを PNG 化したもの。SVG は og:image に使えない）
+const OG_CATEGORY_SLUGS = ['it', 'ai', 'windows', 'android', 'apple', 'web', 'programming', 'other'];
+function categoryOgImage(origin, slug) {
+  const s = OG_CATEGORY_SLUGS.includes(slug) ? slug : 'other';
+  return origin + '/og/' + s + '.png';
+}
 const DEFAULT_TITLE = 'INFOLD | テクノロジーニュースメディア';
 const DEFAULT_DESC =
   'INFOLDは、IT・AI・テクノロジーの最新ニュースを分野ごとに整理して届けるニュースメディアです。Technology, Clearly.';
@@ -1029,7 +1051,7 @@ async function buildCardMeta(env, url, path) {
     let article = null;
     try {
       article = await env.DB.prepare(
-        "SELECT title, description, thumbnail FROM articles WHERE id = ? AND status = 'published'"
+        "SELECT title, description, thumbnail, category FROM articles WHERE id = ? AND status = 'published'"
       ).bind(Number(articleMatch[1])).first();
     } catch (err) {
       article = null;
@@ -1040,7 +1062,7 @@ async function buildCardMeta(env, url, path) {
         type: 'article',
         title: textOr(article.title, DEFAULT_TITLE, 120) + ' | ' + SITE_NAME,
         desc: textOr(article.description, DEFAULT_DESC, 300),
-        image: ownImage || brandImage,
+        image: ownImage || categoryOgImage(origin, article.category),
         canonical: origin + '/article/' + articleMatch[1],
         imageIsBrand: !ownImage,
       };
@@ -1066,7 +1088,7 @@ async function buildCardMeta(env, url, path) {
         desc: textOr(category.name_en, '', 60)
           ? name + ' / ' + category.name_en + ' — ' + DEFAULT_DESC
           : name + ' カテゴリの最新ニュース。' + DEFAULT_DESC,
-        image: brandImage,
+        image: categoryOgImage(origin, category.slug),
         canonical: origin + '/category/' + encodeURIComponent(category.slug || categoryMatch[1]),
         imageIsBrand: true,
       };
