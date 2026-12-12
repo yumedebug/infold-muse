@@ -1742,7 +1742,7 @@ html[data-theme="light"] {
   --hero-grad: #17191D; --skeleton-from: #EFF1EC; --skeleton-to: #E4E7E1;
 }
 :root {
-  --header-h: 106px;
+  --header-h: 110px;
   --radius: 0px; --radius-sm: 0px;
   --maxw: 1560px;
   --gutter: clamp(20px, 3.2vw, 52px);
@@ -1758,13 +1758,21 @@ section { margin: 0; }
 /* ---------- header: utility strip + solid enterprise bar ---------- */
 .site-header { background: var(--header-bg); border-bottom: 1px solid var(--border); box-shadow: none !important; }
 .site-header::after { display: none; }
-.util-bar { border-bottom: 1px solid var(--border); background: var(--bg-soft); }
-.util-inner { display: flex; align-items: center; gap: 12px; height: 34px; font-size: 10px; font-weight: 800; letter-spacing: .14em; text-transform: uppercase; color: var(--faint); }
-.util-mark { width: 6px; height: 6px; background: var(--primary); flex-shrink: 0; }
-.util-links { margin-left: auto; display: flex; align-items: center; gap: 20px; }
-.util-links a { color: var(--faint); text-transform: uppercase; letter-spacing: .14em; font-size: 10px; font-weight: 800; }
-.util-links a:hover { color: var(--primary); }
-.header-inner { display: flex; align-items: center; gap: 28px; height: calc(var(--header-h) - 34px); }
+.util-bar { border-bottom: 1px solid var(--border); background: var(--bg-soft); overflow: hidden; }
+.util-inner { display: flex; align-items: center; gap: 14px; height: 38px; }
+.ticker-label { flex-shrink: 0; background: var(--primary); color: var(--on-primary); font-size: 10px; font-weight: 800; letter-spacing: .14em; text-transform: uppercase; padding: 3px 8px; }
+.ticker { flex: 1; min-width: 0; overflow: hidden; -webkit-mask-image: linear-gradient(90deg, transparent, #000 24px, #000 calc(100% - 24px), transparent); mask-image: linear-gradient(90deg, transparent, #000 24px, #000 calc(100% - 24px), transparent); }
+.ticker-track { display: inline-flex; align-items: center; gap: 56px; padding-right: 56px; white-space: nowrap; animation: ticker-scroll linear infinite; will-change: transform; }
+.util-bar:hover .ticker-track, .util-bar:focus-within .ticker-track { animation-play-state: paused; }
+@keyframes ticker-scroll { to { transform: translateX(-50%); } }
+.ticker-item { color: var(--muted); font-size: 12.5px; font-weight: 600; letter-spacing: .02em; }
+.ticker-item:hover { color: var(--primary); }
+.ticker-cat { color: var(--primary); font-size: 11px; font-weight: 800; letter-spacing: .08em; margin-right: 8px; }
+@media (prefers-reduced-motion: reduce) {
+  .ticker-track { animation: none; }
+  .ticker { overflow-x: auto; }
+}
+.header-inner { display: flex; align-items: center; gap: 28px; height: calc(var(--header-h) - 38px); }
 .brand { display: inline-flex; align-items: center; gap: 12px; color: var(--text); flex-shrink: 0; }
 .brand svg { filter: none; }
 .brand-name { font-size: 22px; font-weight: 800; letter-spacing: .18em; color: var(--text); background: none; -webkit-text-fill-color: currentColor; }
@@ -2206,9 +2214,9 @@ section { margin: 0; }
   .footer-grid { grid-template-columns: 1fr 1fr; }
 }
 @media (max-width: 768px) {
-  :root { --header-h: 72px; --gutter: 18px; }
-  html { scroll-padding-top: 72px; }
-  .util-bar { display: none; }
+  :root { --header-h: 106px; --gutter: 18px; }
+  html { scroll-padding-top: 106px; }
+  .util-inner { height: 34px; }
   .header-inner { height: 72px; gap: 12px; }
   .brand-name { font-size: 18px; letter-spacing: .14em; }
   .header-actions { gap: 2px; }
@@ -4165,6 +4173,46 @@ function logoMark(size) {
     '<path d="M26.3 10H31v20h-4.7V10Z" fill="var(--on-primary)" opacity=".55"/>' +
     '</svg>';
 }
+/* ---------- news ticker (util-bar) ---------- */
+let tickerArticles = null;
+let tickerLoading = false;
+let tickerStartedAt = 0;
+function tickerItemsHtml() {
+  if (!tickerArticles || !tickerArticles.length) return '';
+  const item = (a, dup) =>
+    '<a class="ticker-item" data-nav="/article/' + a.id + '"' +
+    (dup ? ' aria-hidden="true" tabindex="-1"' : '') + '>' +
+    '<span class="ticker-cat">' + esc(categoryName(a.category)) + '</span>' +
+    esc(a.title) + '</a>';
+  const once = tickerArticles.map((a) => item(a, false)).join('');
+  const twice = tickerArticles.map((a) => item(a, true)).join('');
+  return once + twice;
+}
+function paintTicker() {
+  const track = $('#news-ticker-track');
+  if (!track) return;
+  if (!tickerArticles) {
+    if (!tickerLoading) {
+      tickerLoading = true;
+      api.get('/api/articles?limit=10')
+        .then((res) => {
+          tickerArticles = (res && res.articles) || [];
+          tickerStartedAt = performance.now();
+          const el = $('#news-ticker-track');
+          if (el) { el.innerHTML = tickerItemsHtml(); paintTicker(); }
+        })
+        .catch(() => { tickerArticles = []; })
+        .finally(() => { tickerLoading = false; });
+    }
+    return;
+  }
+  const half = track.scrollWidth / 2;
+  if (!half) return;
+  const duration = half / 55; /* 55px per second, danmaku pace */
+  const elapsed = (performance.now() - tickerStartedAt) / 1000;
+  track.style.animationDuration = duration + 's';
+  track.style.animationDelay = '-' + (elapsed % duration) + 's';
+}
 function renderHeader() {
   const header = $('#site-header');
   const nowPath = currentPath();
@@ -4175,13 +4223,10 @@ function renderHeader() {
   header.innerHTML = `
   <div class="util-bar">
     <div class="container util-inner">
-      <span class="util-mark"></span>
-      <span>INFOLD / Technology, Clearly.</span>
-      <span class="util-links">
-        <a data-nav="/articles">${esc(t('nav.latestNews'))}</a>
-        <a data-nav="/notifications">${esc(t('nav.notifications'))}</a>
-        <a data-nav="${state.me ? '/admin' : '/admin/login'}">${esc(state.me ? 'Admin' : t('nav.adminLogin'))}</a>
-      </span>
+      <span class="ticker-label">${esc(t('nav.latestNews'))}</span>
+      <div class="ticker" aria-label="${esc(t('nav.latestNews'))}">
+        <div class="ticker-track" id="news-ticker-track">${tickerItemsHtml()}</div>
+      </div>
     </div>
   </div>
   <div class="container header-inner">
@@ -4317,6 +4362,7 @@ function buildCategoryMenu() {
       '<a class="nav-link" data-nav="/itfis">ITFIS</a>';
   }
   enhanceNav(menu);
+  paintTicker();
 }
 function renderFooter() {
   $('#site-footer').innerHTML = `
