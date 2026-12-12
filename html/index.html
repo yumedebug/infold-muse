@@ -2881,6 +2881,8 @@ body {
 .form-grid { grid-template-columns: minmax(0, 1fr) 320px; gap: var(--sp-4); }
 .form-main, .form-side { gap: 12px; }
 label.field { margin: 0; gap: 6px; font-size: 12.5px; }
+/* ログイン/アカウント: フィールドとボタンの間隔を戻す（margin:0でくっついていた） */
+.login-card .form-card label.field { margin-bottom: var(--sp-4); }
 .form-card .field .input { margin-top: 0; }
 .input { padding: 10px 12px; border-radius: 9px; }
 #article-form textarea[name="content"] { min-height: 280px; }
