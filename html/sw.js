@@ -13,7 +13,7 @@
    この CACHE_NAME のバージョン番号を上げて古いキャッシュを無効化する。
    ============================================================ */
 
-const CACHE_NAME = 'infold-shell-v4';
+const CACHE_NAME = 'infold-shell-v5';
 const SHELL_URLS = ['/', '/manifest.json', '/icons/icon-192.png', '/icons/icon-512.png'];
 
 self.addEventListener('install', (event) => {
@@ -72,11 +72,15 @@ self.addEventListener('fetch', (event) => {
   }
 
   // 静的アセット: キャッシュ優先 + バックグラウンド更新
+  // 注意: SPAフォールバックは存在しないアセットパスにも200でHTMLを返す。
+  // それをアイコン等のURLでキャッシュすると mask-image が透明になるため、
+  // HTML応答は静的アセットとしてキャッシュしない。
   event.respondWith(
     caches.match(req).then((cached) => {
       const network = fetch(req)
         .then((res) => {
-          if (res && res.ok) {
+          const type = (res && res.headers.get('content-type')) || '';
+          if (res && res.ok && !type.includes('text/html')) {
             const copy = res.clone();
             caches
               .open(CACHE_NAME)
