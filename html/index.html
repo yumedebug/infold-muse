@@ -2425,6 +2425,17 @@ body { font-size: var(--fs-body); line-height: 1.75; }
 .spec-row:last-child { border-bottom: 0; }
 .spec-k { color: var(--faint); font-size: var(--fs-label); font-weight: 800; letter-spacing: .12em; text-transform: uppercase; }
 .spec-v { color: var(--text); font-size: var(--fs-sm); font-weight: 700; font-variant-numeric: tabular-nums; }
+.rail-news { border: 1px solid var(--border); background: var(--card); }
+.rail-news-head { display: flex; align-items: center; gap: 8px; padding: 12px var(--sp-4); border-bottom: 1px solid var(--border); font-size: var(--fs-label); font-weight: 800; letter-spacing: .12em; text-transform: uppercase; color: var(--text); }
+.rail-news-head::before { content: ''; width: 6px; height: 6px; background: var(--primary); flex-shrink: 0; }
+.rail-news-item { display: flex; gap: 12px; padding: 12px var(--sp-4); border-bottom: 1px solid var(--border); align-items: flex-start; }
+.rail-news-item:last-child { border-bottom: 0; }
+.rail-news-item img { width: 72px; height: 54px; object-fit: cover; flex-shrink: 0; border: 1px solid var(--border); background: var(--bg-soft); }
+.rail-news-body { min-width: 0; }
+.rail-news-cat { color: var(--primary); font-size: 10px; font-weight: 800; letter-spacing: .1em; text-transform: uppercase; }
+.rail-news-title { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; color: var(--text); font-size: 13px; font-weight: 700; line-height: 1.45; margin-top: 2px; }
+.rail-news-item:hover .rail-news-title { color: var(--primary); }
+.rail-news-date { color: var(--faint); font-size: 11px; margin-top: 3px; font-variant-numeric: tabular-nums; }
 .article-main .prose { max-width: none; margin: 0; }
 .prose { font-size: 16.5px; line-height: 1.95; }
 .prose p { margin: 0 0 var(--sp-4); }
@@ -4213,6 +4224,32 @@ function paintTicker() {
   track.style.animationDuration = duration + 's';
   track.style.animationDelay = '-' + (elapsed % duration) + 's';
 }
+/* Article rail: latest news under the spec box. Reuses the ticker cache. */
+async function fillRailNews(currentId) {
+  const box = $('#rail-news');
+  if (!box) return;
+  let list = tickerArticles;
+  if (!list) {
+    try {
+      const res = await api.get('/api/articles?limit=10');
+      list = (res && res.articles) || [];
+      if (!tickerArticles) tickerArticles = list;
+    } catch (_) { list = []; }
+  }
+  const items = list.filter((x) => x.id !== currentId).slice(0, 5);
+  if (!items.length) { box.remove(); return; }
+  box.innerHTML =
+    '<div class="rail-news-head">' + esc(t('nav.latestNews')) + '</div>' +
+    items.map((x) =>
+      '<a class="rail-news-item" data-nav="/article/' + x.id + '">' +
+      '<img src="' + esc(thumbSrc(x.thumbnail)) + '" alt="" loading="lazy" onerror="this.classList.add(\'img-fail\')">' +
+      '<span class="rail-news-body">' +
+      '<span class="rail-news-cat">' + esc(categoryName(x.category)) + '</span>' +
+      '<span class="rail-news-title">' + esc(x.title) + '</span>' +
+      '<span class="rail-news-date">' + esc(fmtDate(x.published_at || x.created_at)) + '</span>' +
+      '</span></a>'
+    ).join('');
+}
 function renderHeader() {
   const header = $('#site-header');
   const nowPath = currentPath();
@@ -5118,6 +5155,7 @@ async function renderArticleDetail(app, id) {
               <div class="spec-row"><span class="spec-k">Published</span><span class="spec-v">${esc(fmtDate(a.published_at || a.created_at))}</span></div>
               <div class="spec-row"><span class="spec-k">Read</span><span class="spec-v">${readingMinutes(a.content)} min</span></div>
             </div>
+            <div class="rail-news" id="rail-news"></div>
           </aside>
         </div>
         <div class="points-note">
@@ -5136,6 +5174,7 @@ async function renderArticleDetail(app, id) {
     </div>`;
     hydrateLinkCards(app);
     injectMeax(app);
+    fillRailNews(a.id);
     startReadingTracking(a.id);
     maybeTranslateArticle(app, a);
   } catch (err) {
