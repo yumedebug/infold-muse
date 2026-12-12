@@ -3143,6 +3143,30 @@ body { font-size: 15px; line-height: 1.65; }
   border-top: 1px solid var(--border);
   color: var(--primary); font-weight: 800;
 }
+
+/* ---------- custom cursor ---------- */
+.cursor-dot, .cursor-ring {
+  position: fixed; top: 0; left: 0; z-index: 9999;
+  pointer-events: none; border-radius: 50%;
+  transform: translate(-50%, -50%);
+  opacity: 0; transition: opacity .18s ease;
+}
+.cursor-dot { width: 6px; height: 6px; background: var(--primary); }
+.cursor-ring {
+  width: 34px; height: 34px;
+  border: 1.5px solid color-mix(in srgb, var(--primary) 75%, transparent);
+  transition: opacity .18s ease, width .18s ease, height .18s ease,
+    background-color .18s ease, border-color .18s ease;
+}
+.cursor-ring.is-hover {
+  width: 52px; height: 52px;
+  background: color-mix(in srgb, var(--primary) 14%, transparent);
+  border-color: var(--primary);
+}
+.cursor-ring.is-down { width: 26px; height: 26px; }
+html.has-custom-cursor, html.has-custom-cursor * { cursor: none !important; }
+html.has-custom-cursor input, html.has-custom-cursor textarea,
+html.has-custom-cursor select { cursor: auto !important; }
 .site-header .main-nav .nav-link.active { color: var(--primary); }
 
 /* Latest News is split by category, each block using the same flat feed. */
@@ -6922,6 +6946,51 @@ if (!useHash) {
   window.addEventListener('hashchange', () => { render(); });
 }
 render();
+
+/* ---------------- custom cursor ---------------- */
+(function initCustomCursor() {
+  if (!window.matchMedia || !window.matchMedia('(pointer: fine)').matches) return;
+  const dot = document.createElement('div');
+  dot.className = 'cursor-dot';
+  const ring = document.createElement('div');
+  ring.className = 'cursor-ring';
+  document.body.appendChild(ring);
+  document.body.appendChild(dot);
+  document.documentElement.classList.add('has-custom-cursor');
+
+  let mx = -100, my = -100, rx = -100, ry = -100, visible = false;
+  const show = (v) => {
+    visible = v;
+    dot.style.opacity = v ? '1' : '0';
+    ring.style.opacity = v ? '1' : '0';
+  };
+  document.addEventListener('mousemove', (e) => {
+    mx = e.clientX; my = e.clientY;
+    dot.style.left = mx + 'px';
+    dot.style.top = my + 'px';
+    if (!visible) { rx = mx; ry = my; show(true); }
+  }, { passive: true });
+  document.addEventListener('mouseleave', () => show(false));
+  window.addEventListener('blur', () => show(false));
+  document.addEventListener('mousedown', () => ring.classList.add('is-down'));
+  document.addEventListener('mouseup', () => ring.classList.remove('is-down'));
+  document.addEventListener('mouseover', (e) => {
+    const t = e.target;
+    const hoverable = t.closest && t.closest('a, button, [data-nav], [data-action], label, summary, [role="button"]');
+    const textField = t.closest && t.closest('input, textarea, select');
+    ring.classList.toggle('is-hover', !!hoverable && !textField);
+    if (textField) show(false);
+    else if (!visible && mx >= 0) show(true);
+  }, { passive: true });
+
+  (function loop() {
+    rx += (mx - rx) * 0.2;
+    ry += (my - ry) * 0.2;
+    ring.style.left = rx + 'px';
+    ring.style.top = ry + 'px';
+    requestAnimationFrame(loop);
+  })();
+})();
 
 /* ---------------- PWA: Service Worker 登録 ---------------- */
 if ('serviceWorker' in navigator && (location.protocol === 'https:' || location.hostname === 'localhost' || location.hostname === '127.0.0.1')) {
