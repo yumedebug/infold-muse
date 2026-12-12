@@ -3147,10 +3147,10 @@ body { font-size: 15px; line-height: 1.65; }
 /* ---------- custom cursor ---------- */
 .cursor-arrow {
   position: fixed; top: 0; left: 0; z-index: 9999;
-  width: 30px; height: 38px;
+  width: 36px; height: 44px;
   pointer-events: none;
   opacity: 0;
-  transform-origin: 4px 2px;
+  transform-origin: 8px 2px;
   transition: opacity .18s ease, scale .18s ease, filter .18s ease;
   filter: drop-shadow(0 2px 6px rgba(0, 0, 0, .45));
 }
@@ -6948,9 +6948,9 @@ render();
   const arrow = document.createElement('div');
   arrow.className = 'cursor-arrow';
   arrow.innerHTML =
-    '<svg width="30" height="38" viewBox="0 0 30 38" aria-hidden="true">' +
-    '<path d="M4 2 C4 2 24 22 24 22 C24 22 16.5 23.5 14 24 C16 28 18.5 33 18.5 33 ' +
-    'C18.5 33 13.5 35.5 13.5 35.5 C13.5 35.5 10.5 29 8.5 25.5 C6.5 27.5 4 30 4 30 Z" ' +
+    '<svg width="36" height="44" viewBox="0 0 36 44" aria-hidden="true">' +
+    '<path d="M8 2 C15 9 31 17 31 28 C31 37 24 42 17 42 C10 42 4 37 4 29 ' +
+    'C4 20 5.5 10 8 2 Z" ' +
     'fill="var(--primary)" stroke="rgba(0,0,0,.55)" stroke-width="1.6" stroke-linejoin="round"/></svg>';
   document.body.appendChild(arrow);
   document.documentElement.classList.add('has-custom-cursor');
@@ -6962,7 +6962,7 @@ render();
   };
   document.addEventListener('mousemove', (e) => {
     mx = e.clientX; my = e.clientY;
-    arrow.style.transform = 'translate(' + (mx - 4) + 'px,' + (my - 2) + 'px)';
+    arrow.style.transform = 'translate(' + (mx - 8) + 'px,' + (my - 2) + 'px)';
     if (!visible) show(true);
   }, { passive: true });
   document.addEventListener('mouseleave', () => show(false));
