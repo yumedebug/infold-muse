@@ -468,16 +468,20 @@ export async function listNewsItems(env, limit = 50) {
 }
 
 /** Unused Google News items, newest first (scheduled auto-publish only). */
-async function listGoogleNewsCandidates(env, limit = 6) {
+async function listScheduledCandidates(env, limit = 6) {
+  // Direct publisher links (GIGAZINE / GIZMODO / ITFIS) come first: their
+  // pages expose a real og:image. Google News RSS has no image at all and
+  // its redirect page only carries the generic logo, so those candidates
+  // are the fallback and usually end up with the category SVG thumbnail.
   const rows = await env.DB.prepare(
     `SELECT n.* FROM ai_news_items n
-     WHERE n.source_url LIKE 'https://news.google.com/%'
-       AND (n.status IS NULL OR n.status = 'new')
+     WHERE (n.status IS NULL OR n.status = 'new')
        AND NOT EXISTS (
          SELECT 1 FROM ai_generations g
          WHERE g.news_item_id = n.id AND g.status IN ('draft', 'published')
        )
-     ORDER BY COALESCE(n.published_at, n.created_at) DESC, n.id DESC
+     ORDER BY (n.source_url LIKE 'https://news.google.com/%') ASC,
+              COALESCE(n.published_at, n.created_at) DESC, n.id DESC
      LIMIT ?`
   ).bind(clampInt(limit * 4, 1, 100, 24)).all();
   // Keep only technology stories; non-tech items are never auto-published.
@@ -524,6 +528,44 @@ function htmlToReadableText(html) {
     .replace(/\n{3,}/g, '\n\n')
     .trim();
   return s.slice(0, MAX_SOURCE_TEXT);
+}
+
+/**
+ * og:image of the source article page. Google News RSS carries no image
+ * and its redirect page only exposes the generic Google News logo, so
+ * those links are skipped; direct publisher links (GIGAZINE / GIZMODO /
+ * ITFIS) yield the article's real image.
+ */
+async function fetchOgImageFromSource(url) {
+  if (!isPublicHttpUrl(url)) return '';
+  let host = '';
+  try { host = new URL(url).hostname.toLowerCase(); } catch (_) { return ''; }
+  if (host === 'news.google.com') return '';
+  try {
+    const resp = await fetch(url, {
+      headers: {
+        'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0 Safari/537.36',
+        Accept: 'text/html,application/xhtml+xml',
+      },
+      redirect: 'follow',
+      signal: AbortSignal.timeout(10000),
+    });
+    if (!resp.ok) return '';
+    const ct = resp.headers.get('content-type') || '';
+    if (!/text\/html|application\/xhtml\+xml/i.test(ct)) return '';
+    const html = (await resp.text()).slice(0, 400000);
+    const m =
+      html.match(/<meta[^>]+(?:property|name)=["'](?:og:image|twitter:image)["'][^>]+content=["']([^"']+)["']/i) ||
+      html.match(/<meta[^>]+content=["']([^"']+)["'][^>]+(?:property|name)=["'](?:og:image|twitter:image)["']/i);
+    if (!m) return '';
+    const img = new URL(m[1].replace(/&amp;/g, '&'), resp.url || url);
+    if (!/^https?:$/i.test(img.protocol)) return '';
+    const imgHost = img.hostname.toLowerCase();
+    if (imgHost.endsWith('.gstatic.com') || imgHost === 'news.google.com') return '';
+    return img.toString().slice(0, 1000);
+  } catch (_) {
+    return '';
+  }
 }
 
 async function fetchSourceText(url) {
@@ -884,7 +926,19 @@ export async function generateFromNewsItem(env, newsItemId, options = {}) {
     const article = validateGeneratedArticle(result.parsed, item);
     const markdown = blocksToMarkdown(article.content);
     const autoPublish = options.autoPublish !== undefined ? !!options.autoPublish : config.autoPublish;
-    const thumbnail = item.image_url || makeThumbnailSvg(article.title, article.category, item.source_name);
+    let thumbnail = item.image_url || '';
+    if (!thumbnail) {
+      thumbnail = await fetchOgImageFromSource(item.source_url);
+      if (thumbnail) {
+        // Remember it so retries and the admin list reuse the real image.
+        await env.DB.prepare(
+          `UPDATE ai_news_items SET image_url = ?, updated_at = ? WHERE id = ?`
+        ).bind(thumbnail, nowISO(), item.id).run().catch(() => {});
+      }
+    }
+    if (!thumbnail) {
+      thumbnail = makeThumbnailSvg(article.title, article.category, item.source_name);
+    }
     const publishedAt = autoPublish ? nowISO() : null;
 
     const insert = await env.DB.prepare(
@@ -977,9 +1031,9 @@ export async function generateDailyArticle(env) {
   if (!config.autoGenerate) throw makeError('auto_generate_disabled', 'AI auto generation is disabled', 409);
 
   await syncNewsItems(env);
-  // Scheduled posts only use Google News feeds; manual generation can still
-  // pick any collected source from the admin screen.
-  const candidates = await listGoogleNewsCandidates(env, 6);
+  // Scheduled posts prefer direct publisher links so the article gets a
+  // real thumbnail image; Google News items remain as fallback candidates.
+  const candidates = await listScheduledCandidates(env, 6);
 
   if (!candidates.length) throw makeError('no_candidate', 'No unused news candidate found', 409);
 
