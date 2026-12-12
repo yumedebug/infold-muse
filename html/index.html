@@ -3130,6 +3130,9 @@ body { font-size: 15px; line-height: 1.65; }
 .dropdown-menu {
   min-width: 260px; border-radius: 0 !important; z-index: 300;
   left: 0 !important; right: auto !important;
+  /* ヘッダー自体の backdrop-filter が祖先にあるため、メニューのブラーは
+     ヘッダーの外（ヒーロー等）には届かない。背景をほぼ不透明にして読めるようにする */
+  background: color-mix(in srgb, var(--header-bg) 96%, transparent);
 }
 .dropdown-menu .dropdown-item.active {
   color: var(--primary); background: var(--primary-soft);
