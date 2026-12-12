@@ -3147,10 +3147,10 @@ body { font-size: 15px; line-height: 1.65; }
 /* ---------- custom cursor ---------- */
 .cursor-arrow {
   position: fixed; top: 0; left: 0; z-index: 9999;
-  width: 36px; height: 44px;
+  width: 30px; height: 37px;
   pointer-events: none;
   opacity: 0;
-  transform-origin: 8px 2px;
+  transform-origin: 7px 2px;
   transition: opacity .18s ease, scale .18s ease, filter .18s ease;
   filter: drop-shadow(0 2px 6px rgba(0, 0, 0, .45));
 }
@@ -6948,35 +6948,54 @@ render();
   const arrow = document.createElement('div');
   arrow.className = 'cursor-arrow';
   arrow.innerHTML =
-    '<svg width="36" height="44" viewBox="0 0 36 44" aria-hidden="true">' +
-    '<path d="M8 2 C15 9 31 17 31 28 C31 37 24 42 17 42 C10 42 4 37 4 29 ' +
-    'C4 20 5.5 10 8 2 Z" ' +
-    'fill="var(--primary)" stroke="rgba(0,0,0,.55)" stroke-width="1.6" stroke-linejoin="round"/></svg>';
+    '<svg width="30" height="37" viewBox="0 0 30 37" aria-hidden="true">' +
+    '<path fill-rule="evenodd" d="M7 2 C13 8 26 15 26 23 C26 31 20 35 14.5 35 ' +
+    'C9 35 3.5 31 3.5 24 C3.5 16 4.5 8 7 2 Z ' +
+    'M14.5 17.5 a5.5 5.5 0 1 0 0.001 0 Z" ' +
+    'fill="var(--primary)" stroke="rgba(0,0,0,.55)" stroke-width="1.4" stroke-linejoin="round"/></svg>';
   document.body.appendChild(arrow);
   document.documentElement.classList.add('has-custom-cursor');
 
-  let mx = -100, my = -100, visible = false;
+  let mx = -100, my = -100, visible = false, nativeZone = false;
   const show = (v) => {
     visible = v;
     arrow.style.opacity = v ? '1' : '0';
   };
+  const place = () => {
+    arrow.style.transform = 'translate(' + (mx - 7) + 'px,' + (my - 2) + 'px)';
+  };
+  const evaluate = (t) => {
+    if (!t || !t.closest) return;
+    // 入力欄と iframe（広告）の上では通常カーソルに戻し、カスタムは隠す
+    nativeZone = !!t.closest('input, textarea, select, iframe');
+    const hoverable = t.closest('a, button, [data-nav], [data-action], label, summary, [role="button"]');
+    arrow.classList.toggle('is-hover', !!hoverable && !nativeZone);
+    show(!nativeZone && mx >= 0);
+  };
   document.addEventListener('mousemove', (e) => {
     mx = e.clientX; my = e.clientY;
-    arrow.style.transform = 'translate(' + (mx - 8) + 'px,' + (my - 2) + 'px)';
-    if (!visible) show(true);
+    place();
+    if (!visible && !nativeZone) show(true);
   }, { passive: true });
-  document.addEventListener('mouseleave', () => show(false));
-  window.addEventListener('blur', () => show(false));
+  document.addEventListener('mouseover', (e) => evaluate(e.target), { passive: true });
+  // スクロールで下の要素が変わってもホバー状態を追従させる
+  window.addEventListener('scroll', () => {
+    if (mx < 0) return;
+    evaluate(document.elementFromPoint(mx, my));
+  }, { passive: true });
+  // ウィンドウ外へ出たら隠す（document の mouseleave は不安定なため mouseout で判定）
+  document.documentElement.addEventListener('mouseout', (e) => {
+    if (!e.relatedTarget) {
+      show(false);
+      arrow.classList.remove('is-down');
+    }
+  });
+  window.addEventListener('blur', () => {
+    show(false);
+    arrow.classList.remove('is-down');
+  });
   document.addEventListener('mousedown', () => arrow.classList.add('is-down'));
   document.addEventListener('mouseup', () => arrow.classList.remove('is-down'));
-  document.addEventListener('mouseover', (e) => {
-    const t = e.target;
-    const hoverable = t.closest && t.closest('a, button, [data-nav], [data-action], label, summary, [role="button"]');
-    const textField = t.closest && t.closest('input, textarea, select');
-    arrow.classList.toggle('is-hover', !!hoverable && !textField);
-    if (textField) show(false);
-    else if (!visible && mx >= 0) show(true);
-  }, { passive: true });
 
 })();
 
