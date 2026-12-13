@@ -2604,6 +2604,7 @@ textarea.input { height: auto; min-height: 120px; padding: 12px 14px; }
 }
 .hero-feature-kicker .hero-dot { color: var(--faint); }
 .hero-feature-body h1 {
+  color: #fff;
   margin: 0 0 var(--sp-4);
   max-width: 1040px;
   font-size: clamp(30px, 4.35vw, 66px);
@@ -2638,6 +2639,16 @@ textarea.input { height: auto; min-height: 120px; padding: 12px 14px; }
   font-variant-numeric: tabular-nums;
 }
 .hero-feature:hover .btn-primary { background: var(--primary-2); }
+/* 明るい画像のときだけ文字を黒側に倒す（JSの輝度判定で .is-light が付く） */
+.hero-feature.is-light .hero-shade {
+  background:
+    linear-gradient(180deg, rgba(255, 255, 255, .05) 0%, rgba(255, 255, 255, .35) 42%, rgba(255, 255, 255, .88) 100%),
+    linear-gradient(90deg, rgba(255, 255, 255, .7) 0%, rgba(255, 255, 255, .05) 62%);
+}
+.hero-feature.is-light .hero-feature-body h1 { color: #101114; }
+.hero-feature.is-light .hero-feature-body p { color: #2A2D33; }
+.hero-feature.is-light .hero-feature-kicker { color: #3A3E45; }
+.hero-feature.is-light .hero-feature-foot time { color: #4A4E55; }
 .hero-feature:has(img.img-fail) { min-height: 360px; }
 .skeleton.sk-hero { min-height: clamp(430px, 46vw, 680px); border-radius: 0; }
 
@@ -4770,12 +4781,45 @@ function hostName(u) {
 
 /* ---------------- router ---------------- */
 let renderLock = Promise.resolve();
+/* ヒーロー画像の文字が乗る領域（左下）の明るさを測り、
+   明るい画像なら文字を黒側に倒す。CORSで読めない画像は
+   暗いシェード前提の白文字のままにする。 */
+function adaptHeroContrast() {
+  const hero = document.querySelector('.hero-feature');
+  if (!hero) return;
+  const img = hero.querySelector('img');
+  if (!img || !img.src) return;
+  const probe = new Image();
+  probe.crossOrigin = 'anonymous';
+  probe.onload = () => {
+    try {
+      const w = 48, h = 48;
+      const canvas = document.createElement('canvas');
+      canvas.width = w; canvas.height = h;
+      const ctx = canvas.getContext('2d');
+      // object-fit: cover 相当で左下（タイトルが乗る範囲）を切り取る
+      const scale = Math.max(w / probe.naturalWidth, h / probe.naturalHeight);
+      const dw = probe.naturalWidth * scale, dh = probe.naturalHeight * scale;
+      ctx.drawImage(probe, 0, h - dh, dw, dh);
+      const px = ctx.getImageData(0, Math.floor(h * 0.45), Math.floor(w * 0.75), Math.ceil(h * 0.55)).data;
+      let sum = 0, n = 0;
+      for (let i = 0; i < px.length; i += 16) {
+        sum += 0.2126 * px[i] + 0.7152 * px[i + 1] + 0.0722 * px[i + 2];
+        n++;
+      }
+      const lum = n ? sum / n / 255 : 0;
+      hero.classList.toggle('is-light', lum > 0.62);
+    } catch (e) { /* CORS不可: 白文字のまま */ }
+  };
+  probe.src = img.src;
+}
+
 function render() {
   // Header/footer carry active states, so they must follow the route too.
   renderLock = renderLock
     .then(() => { renderHeader(); renderFooter(); })
     .then(renderNow)
-    .then(() => enhanceNav(document)).catch((err) => {
+    .then(() => { enhanceNav(document); adaptHeroContrast(); }).catch((err) => {
     console.error(err);
     const app = $('#app');
     if (app && !app.childElementCount) app.innerHTML = errorBox(err);
