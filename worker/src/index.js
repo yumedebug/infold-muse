@@ -11,6 +11,7 @@
 
 import { json, clampInt, nowISO, readBodyJson, slugify, isSecureRequest } from './util.js';
 import { OG_IMAGES } from './og-images.js';
+import { OGP_PNG_B64, FAVICON_ICO_B64 } from './brand-images.js';
 import {
   verifyPassword,
   createSession,
@@ -165,137 +166,36 @@ async function rssResponse(env) {
   });
 }
 
+const SECURITY_HEADERS = {
+  'Strict-Transport-Security': 'max-age=31536000; includeSubDomains',
+  'X-Content-Type-Options': 'nosniff',
+  'Referrer-Policy': 'strict-origin-when-cross-origin',
+  'X-Frame-Options': 'SAMEORIGIN',
+  'Permissions-Policy': 'camera=(), microphone=(), geolocation=()',
+};
+
+function withSecurityHeaders(resp) {
+  const headers = new Headers(resp.headers);
+  for (const [k, v] of Object.entries(SECURITY_HEADERS)) {
+    if (!headers.has(k)) headers.set(k, v);
+  }
+  return new Response(resp.body, {
+    status: resp.status,
+    statusText: resp.statusText,
+    headers,
+  });
+}
+
+function base64Bytes(b64) {
+  const binary = atob(b64);
+  const bytes = new Uint8Array(binary.length);
+  for (let i = 0; i < binary.length; i++) bytes[i] = binary.charCodeAt(i);
+  return bytes;
+}
+
 export default {
   async fetch(request, env, ctx) {
-    const url = new URL(request.url);
-    const path = url.pathname;
-    const method = request.method;
-
-    // Canonical host + HTTPS. Applied before everything else (including
-    // /api/) so old domains and plain HTTP never reach the app. The frontend
-    // calls APIs with relative paths, and no client in this repo targets the
-    // legacy hosts directly.
-    if (LEGACY_HOSTS.has(url.hostname.toLowerCase()) || url.protocol === 'http:') {
-      const target = new URL(url.toString());
-      target.protocol = 'https:';
-      target.host = 'infold.f5.si';
-      return Response.redirect(target.toString(), 301);
-    }
-
-    try {
-      // ---- category OG images ----
-      const ogMatch = /^\/og\/([a-z]+)\.png$/.exec(path);
-      if (method === 'GET' && ogMatch && OG_IMAGES[ogMatch[1]]) {
-        const binary = atob(OG_IMAGES[ogMatch[1]]);
-        const bytes = new Uint8Array(binary.length);
-        for (let i = 0; i < binary.length; i++) bytes[i] = binary.charCodeAt(i);
-        return new Response(bytes, {
-          headers: {
-            'Content-Type': 'image/png',
-            'Cache-Control': 'public, max-age=31536000, immutable',
-          },
-        });
-      }
-
-      // ---- API ----
-      if (path.startsWith('/api')) {
-        if (method === 'GET' && path.startsWith('/api/images/')) {
-          return serveImage(request, env, path.slice('/api/images/'.length));
-        }
-        if (method === 'GET' && path === '/api/articles') return listArticles(env, url);
-        if (method === 'GET' && /^\/api\/articles\/\d+$/.test(path)) return getArticle(env, path);
-        if (method === 'GET' && path === '/api/categories') return listCategories(env);
-        if (method === 'GET' && path === '/api/search') return searchArticles(env, url);
-        if (method === 'GET' && path === '/api/ogp') return fetchOgpPreview(url);
-        if (method === 'POST' && path === '/api/translate') return translateArticle(request, env);
-        // ---- reader auth & points (points feature) ----
-        if (
-          path === '/api/auth/register' || path === '/api/auth/login' || path === '/api/auth/logout' ||
-          path === '/api/auth/me' || path === '/api/points' || path === '/api/points/history' ||
-          path === '/api/points/ad-free' || /^\/api\/articles\/\d+\/complete$/.test(path)
-        ) {
-          return handleReader(request, env, url, path, method);
-        }
-        // ---- push notification device tokens (Android app) ----
-        if (method === 'POST' && (path === '/api/push/register' || path === '/api/push/unregister')) {
-          if (!csrfOk(request, env, url)) return json({ error: 'csrf_rejected' }, 403);
-          return path === '/api/push/register'
-            ? registerPushDevice(request, env)
-            : unregisterPushDevice(request, env);
-        }
-        // ---- Web Push subscriptions (browser / iOS home-screen PWA) ----
-        if (method === 'GET' && path === '/api/push/public-key') return getWebPushPublicKey(env);
-        if (method === 'POST' && (path === '/api/push/subscribe' || path === '/api/push/unsubscribe')) {
-          if (!csrfOk(request, env, url)) return json({ error: 'csrf_rejected' }, 403);
-          return path === '/api/push/subscribe'
-            ? registerWebPushSubscription(request, env)
-            : unregisterWebPushSubscription(request, env);
-        }
-        if (path.startsWith('/api/admin')) return handleAdmin(request, env, url, path, method);
-        return json({ error: 'not_found' }, 404);
-      }
-
-      // ---- PWA files (manifest / service worker / digital asset links) ----
-      // ・sw.js / manifest.json: 更新を確実に反映させるためキャッシュさせない
-      // ・.well-known/assetlinks.json: TWA 検証用。存在しない場合は SPA
-      //   フォールバック（index.html）を返さず 404 にする
-      if (
-        method === 'GET' &&
-        (path === '/sw.js' || path === '/manifest.json' || path === '/.well-known/assetlinks.json')
-      ) {
-        const pwaResp = await env.ASSETS.fetch(request);
-        const pwaHeaders = new Headers(pwaResp.headers);
-        pwaHeaders.set('Cache-Control', 'no-cache, must-revalidate');
-        if (path === '/.well-known/assetlinks.json') {
-          pwaHeaders.set('Content-Type', 'application/json');
-        }
-        return new Response(pwaResp.body, { status: pwaResp.status, headers: pwaHeaders });
-      }
-
-      // ---- SEO / feed endpoints (must run before the SPA fallback) ----
-      // HEAD is treated like GET so monitoring/curl -I sees the real headers.
-      const seoRead = method === 'GET' || method === 'HEAD';
-      const headSafe = (resp) => method === 'HEAD'
-        ? new Response(null, { status: resp.status, headers: resp.headers })
-        : resp;
-      if (seoRead && path === '/robots.txt') {
-        return headSafe(new Response(ROBOTS_TXT, {
-          status: 200,
-          headers: {
-            'Content-Type': 'text/plain; charset=utf-8',
-            'Cache-Control': 'public, max-age=3600',
-          },
-        }));
-      }
-      if (seoRead && path === '/sitemap.xml') return headSafe(await sitemapResponse(env));
-      if (seoRead && path === '/feed') {
-        return headSafe(Response.redirect(`${SITE_ORIGIN}/rss.xml`, 301));
-      }
-      if (seoRead && path === '/rss.xml') return headSafe(await rssResponse(env));
-
-      // ---- Static assets (SPA) ----
-      if (method === 'GET' && env.ASSETS) {
-        const assetResp = await env.ASSETS.fetch(request);
-        if (assetResp.status === 200) {
-          // index.html contains the whole UI/CSS — never let browsers or the
-          // edge cache serve a stale copy, or phones show an outdated design.
-          if ((assetResp.headers.get('content-type') || '').includes('text/html')) {
-            return htmlResponse(assetResp, env, url, path);
-          }
-          return assetResp;
-        }
-        // SPA fallback: unknown front-end route -> index.html
-        // Note: fetch '/' (not '/index.html') because Cloudflare redirects
-        // /index.html -> / with 307, which would defeat the SPA fallback.
-        const indexUrl = new URL('/', url);
-        const fallback = await env.ASSETS.fetch(new Request(indexUrl.toString(), request));
-        return htmlResponse(fallback, env, url, path);
-      }
-      return new Response('Not found', { status: 404 });
-    } catch (err) {
-      console.error('Unhandled error:', err);
-      return json({ error: 'server_error', message: String((err && err.message) || err) }, 500);
-    }
+    return withSecurityHeaders(await handleFetch(request, env, ctx));
   },
 
   async scheduled(event, env, ctx) {
@@ -318,6 +218,163 @@ export default {
     );
   },
 };
+
+async function handleFetch(request, env, ctx) {
+  const url = new URL(request.url);
+  const path = url.pathname;
+  const method = request.method;
+
+  // Canonical host + HTTPS. Applied before everything else (including
+  // /api/) so old domains and plain HTTP never reach the app. The frontend
+  // calls APIs with relative paths, and no client in this repo targets the
+  // legacy hosts directly.
+  if (LEGACY_HOSTS.has(url.hostname.toLowerCase()) || url.protocol === 'http:') {
+    const target = new URL(url.toString());
+    target.protocol = 'https:';
+    target.host = 'infold.f5.si';
+    return Response.redirect(target.toString(), 301);
+  }
+
+  const readOnly = method === 'GET' || method === 'HEAD';
+  const stripBody = (resp) => method === 'HEAD'
+    ? new Response(null, { status: resp.status, headers: resp.headers })
+    : resp;
+
+  try {
+    // ---- brand images (Worker-served; see brand-images.js) ----
+    if (readOnly && (path === '/ogp.png' || path === '/favicon.ico')) {
+      const isOgp = path === '/ogp.png';
+      return stripBody(new Response(base64Bytes(isOgp ? OGP_PNG_B64 : FAVICON_ICO_B64), {
+        headers: {
+          'Content-Type': isOgp ? 'image/png' : 'image/x-icon',
+          'Cache-Control': 'public, max-age=86400',
+        },
+      }));
+    }
+
+    // ---- category OG images ----
+    const ogMatch = /^\/og\/([a-z]+)\.png$/.exec(path);
+    if (readOnly && ogMatch && OG_IMAGES[ogMatch[1]]) {
+      return stripBody(new Response(base64Bytes(OG_IMAGES[ogMatch[1]]), {
+        headers: {
+          'Content-Type': 'image/png',
+          'Cache-Control': 'public, max-age=31536000, immutable',
+        },
+      }));
+    }
+
+    // ---- API ----
+    if (path.startsWith('/api')) {
+      if (method === 'GET' && path.startsWith('/api/images/')) {
+        return serveImage(request, env, path.slice('/api/images/'.length));
+      }
+      if (method === 'GET' && path === '/api/articles') return listArticles(env, url);
+      if (method === 'GET' && /^\/api\/articles\/\d+$/.test(path)) return getArticle(env, path);
+      if (method === 'GET' && path === '/api/categories') return listCategories(env);
+      if (method === 'GET' && path === '/api/search') return searchArticles(env, url);
+      if (method === 'GET' && path === '/api/ogp') return fetchOgpPreview(url);
+      if (method === 'POST' && path === '/api/translate') return translateArticle(request, env);
+      // ---- reader auth & points (points feature) ----
+      if (
+        path === '/api/auth/register' || path === '/api/auth/login' || path === '/api/auth/logout' ||
+        path === '/api/auth/me' || path === '/api/points' || path === '/api/points/history' ||
+        path === '/api/points/ad-free' || /^\/api\/articles\/\d+\/complete$/.test(path)
+      ) {
+        return handleReader(request, env, url, path, method);
+      }
+      // ---- push notification device tokens (Android app) ----
+      if (method === 'POST' && (path === '/api/push/register' || path === '/api/push/unregister')) {
+        if (!csrfOk(request, env, url)) return json({ error: 'csrf_rejected' }, 403);
+        return path === '/api/push/register'
+          ? registerPushDevice(request, env)
+          : unregisterPushDevice(request, env);
+      }
+      // ---- Web Push subscriptions (browser / iOS home-screen PWA) ----
+      if (method === 'GET' && path === '/api/push/public-key') return getWebPushPublicKey(env);
+      if (method === 'POST' && (path === '/api/push/subscribe' || path === '/api/push/unsubscribe')) {
+        if (!csrfOk(request, env, url)) return json({ error: 'csrf_rejected' }, 403);
+        return path === '/api/push/subscribe'
+          ? registerWebPushSubscription(request, env)
+          : unregisterWebPushSubscription(request, env);
+      }
+      if (path.startsWith('/api/admin')) return handleAdmin(request, env, url, path, method);
+      return json({ error: 'not_found' }, 404);
+    }
+
+    // ---- PWA files (manifest / service worker / digital asset links) ----
+    // ・sw.js / manifest.json: 更新を確実に反映させるためキャッシュさせない
+    // ・.well-known/assetlinks.json: TWA 検証用。存在しない場合は SPA
+    //   フォールバック（index.html）を返さず 404 にする
+    if (
+      readOnly &&
+      (path === '/sw.js' || path === '/manifest.json' || path === '/.well-known/assetlinks.json')
+    ) {
+      const pwaResp = await env.ASSETS.fetch(request);
+      const pwaHeaders = new Headers(pwaResp.headers);
+      pwaHeaders.set('Cache-Control', 'no-cache, must-revalidate');
+      if (path === '/.well-known/assetlinks.json') {
+        pwaHeaders.set('Content-Type', 'application/json');
+      }
+      return stripBody(new Response(pwaResp.body, { status: pwaResp.status, headers: pwaHeaders }));
+    }
+
+    // ---- SEO / feed endpoints (must run before the SPA fallback) ----
+    // HEAD is treated like GET so monitoring/curl -I sees the real headers.
+    const seoRead = method === 'GET' || method === 'HEAD';
+    const headSafe = (resp) => method === 'HEAD'
+      ? new Response(null, { status: resp.status, headers: resp.headers })
+      : resp;
+    if (seoRead && path === '/robots.txt') {
+      return headSafe(new Response(ROBOTS_TXT, {
+        status: 200,
+        headers: {
+          'Content-Type': 'text/plain; charset=utf-8',
+          'Cache-Control': 'public, max-age=3600',
+        },
+      }));
+    }
+    if (seoRead && path === '/sitemap.xml') return headSafe(await sitemapResponse(env));
+    if (seoRead && path === '/feed') {
+      return headSafe(Response.redirect(`${SITE_ORIGIN}/rss.xml`, 301));
+    }
+    if (seoRead && path === '/rss.xml') return headSafe(await rssResponse(env));
+
+    // ---- Static assets (SPA) ----
+    if (readOnly && env.ASSETS) {
+      // ASSETS only answers GET; ask it as GET and strip the body for HEAD.
+      const assetReq = method === 'HEAD'
+        ? new Request(url.toString(), { method: 'GET', headers: request.headers })
+        : request;
+      const assetResp = await env.ASSETS.fetch(assetReq);
+      if (assetResp.status === 200) {
+        // index.html contains the whole UI/CSS — never let browsers or the
+        // edge cache serve a stale copy, or phones show an outdated design.
+        if ((assetResp.headers.get('content-type') || '').includes('text/html')) {
+          return stripBody(await htmlResponse(assetResp, env, url, path));
+        }
+        return stripBody(assetResp);
+      }
+      // File-like paths (with an extension) that don't exist are real 404s,
+      // not SPA routes — don't answer them with 200 + index.html.
+      if (/\.[a-zA-Z0-9]{1,10}$/.test(path)) {
+        return stripBody(new Response('Not found', {
+          status: 404,
+          headers: { 'Content-Type': 'text/plain; charset=utf-8' },
+        }));
+      }
+      // SPA fallback: unknown front-end route -> index.html
+      // Note: fetch '/' (not '/index.html') because Cloudflare redirects
+      // /index.html -> / with 307, which would defeat the SPA fallback.
+      const indexUrl = new URL('/', url);
+      const fallback = await env.ASSETS.fetch(new Request(indexUrl.toString(), assetReq));
+      return stripBody(await htmlResponse(fallback, env, url, path));
+    }
+    return new Response('Not found', { status: 404 });
+  } catch (err) {
+    console.error('Unhandled error:', err);
+    return json({ error: 'server_error', message: String((err && err.message) || err) }, 500);
+  }
+}
 
 // ============================================================
 // Admin API
