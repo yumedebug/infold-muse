@@ -3151,14 +3151,13 @@ body { font-size: 15px; line-height: 1.65; }
   pointer-events: none;
   opacity: 0;
   transform-origin: 7px 2px;
-  transition: opacity .18s ease, scale .18s ease, filter .18s ease;
+  transition: opacity .18s ease, filter .18s ease;
   filter: drop-shadow(0 2px 6px rgba(0, 0, 0, .45));
+  will-change: transform;
 }
 .cursor-arrow.is-hover {
-  scale: 1.28;
   filter: drop-shadow(0 0 10px color-mix(in srgb, var(--primary) 80%, transparent));
 }
-.cursor-arrow.is-down { scale: .88; }
 html.has-custom-cursor, html.has-custom-cursor * { cursor: none !important; }
 html.has-custom-cursor input, html.has-custom-cursor textarea,
 html.has-custom-cursor select { cursor: auto !important; }
@@ -6957,19 +6956,35 @@ render();
   document.documentElement.classList.add('has-custom-cursor');
 
   let mx = -100, my = -100, visible = false, nativeZone = false;
+  let hovering = false, pressing = false, scale = 1, targetScale = 1;
   const show = (v) => {
     visible = v;
     arrow.style.opacity = v ? '1' : '0';
   };
   const place = () => {
-    arrow.style.transform = 'translate(' + (mx - 7) + 'px,' + (my - 2) + 'px)';
+    // 先端（要素内 7,2）を原点に拡大縮小するので、倍率が変わっても
+    // 先端はマウス座標からずれない
+    arrow.style.transform =
+      'translate(' + (mx - 7) + 'px,' + (my - 2) + 'px) scale(' + scale + ')';
   };
+  const retarget = () => {
+    targetScale = pressing ? 0.88 : hovering ? 1.28 : 1;
+  };
+  (function loop() {
+    if (Math.abs(targetScale - scale) > 0.001) {
+      scale += (targetScale - scale) * 0.25;
+      place();
+    }
+    requestAnimationFrame(loop);
+  })();
   const evaluate = (t) => {
     if (!t || !t.closest) return;
     // 入力欄と iframe（広告）の上では通常カーソルに戻し、カスタムは隠す
     nativeZone = !!t.closest('input, textarea, select, iframe');
     const hoverable = t.closest('a, button, [data-nav], [data-action], label, summary, [role="button"]');
-    arrow.classList.toggle('is-hover', !!hoverable && !nativeZone);
+    hovering = !!hoverable && !nativeZone;
+    arrow.classList.toggle('is-hover', hovering);
+    retarget();
     show(!nativeZone && mx >= 0);
   };
   document.addEventListener('mousemove', (e) => {
@@ -6987,15 +7002,17 @@ render();
   document.documentElement.addEventListener('mouseout', (e) => {
     if (!e.relatedTarget) {
       show(false);
-      arrow.classList.remove('is-down');
+      pressing = false;
+      retarget();
     }
   });
   window.addEventListener('blur', () => {
     show(false);
-    arrow.classList.remove('is-down');
+    pressing = false;
+    retarget();
   });
-  document.addEventListener('mousedown', () => arrow.classList.add('is-down'));
-  document.addEventListener('mouseup', () => arrow.classList.remove('is-down'));
+  document.addEventListener('mousedown', () => { pressing = true; retarget(); });
+  document.addEventListener('mouseup', () => { pressing = false; retarget(); });
 
 })();
 
