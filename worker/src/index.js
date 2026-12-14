@@ -691,12 +691,29 @@ async function adminStats(env) {
      FROM articles ORDER BY updated_at DESC, id DESC LIMIT 5`
   ).all();
   const automation = await getAutomationStatus(env);
+  // Push subscriber counts (tables may not exist yet on a fresh DB).
+  const countOf = async (sql) => {
+    try {
+      const row = await env.DB.prepare(sql).first();
+      return row?.c || 0;
+    } catch { return 0; }
+  };
+  let lastPush = null;
+  try {
+    lastPush = await env.DB.prepare(
+      'SELECT article_id, sent_at FROM web_push_notifications ORDER BY sent_at DESC LIMIT 1'
+    ).first();
+  } catch { /* table not created yet */ }
   return json({
     stats: {
       total: total?.c || 0,
       published: published?.c || 0,
       drafts: drafts?.c || 0,
       featured: featured?.c || 0,
+      webPushSubscribers: await countOf('SELECT COUNT(*) AS c FROM web_push_subscriptions'),
+      androidPushDevices: await countOf('SELECT COUNT(*) AS c FROM push_devices'),
+      lastPushArticleId: lastPush?.article_id || null,
+      lastPushAt: lastPush?.sent_at || null,
     },
     latest: latest.results || [],
     automation,
