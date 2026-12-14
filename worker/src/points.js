@@ -249,7 +249,9 @@ export async function getPointsSummary(env, reader) {
     purchasedExpiresAt: purchased.nearestExpiresAt,
     adFree,
     plans: AD_FREE_PLANS,
-    packs: POINT_PACKS,
+    // Billing unpublished by default (see billing.js): no packs, no card.
+    billingEnabled: env.BILLING_ENABLED === 'true',
+    packs: env.BILLING_ENABLED === 'true' ? POINT_PACKS : [],
   };
 }
 

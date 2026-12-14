@@ -5812,6 +5812,7 @@ async function renderPoints(app) {
               </div>`).join('')}
           </div>
         </div>
+        ${packs.length ? `
         <div class="pts-card">
           <h2>${icon('coins', 18)} ${esc(t('points.buyTitle'))}</h2>
           <p>${esc(t('points.buyDesc'))}</p>
@@ -5824,7 +5825,7 @@ async function renderPoints(app) {
                 <button class="btn btn-primary btn-block" data-buy-pack="${esc(pk.id)}">${esc(t('points.buy'))}</button>
               </div>`).join('')}
           </div>
-        </div>
+        </div>` : ''}
         <div class="pts-card">
           <h2>${icon('scroll-text', 18)} ${esc(t('points.historyTitle'))}</h2>
           ${hist.history && hist.history.length ? `

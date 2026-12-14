@@ -11,6 +11,12 @@
 //   STRIPE_SECRET_KEY      sk_test_... / sk_live_...
 //   STRIPE_WEBHOOK_SECRET  whsec_...
 // Without them the checkout endpoint returns 503 and nothing breaks.
+//
+// PUBLISHED SWITCH: billing is unpublished by default. It only goes
+// live when the plain var BILLING_ENABLED is exactly "true"
+// (wrangler.jsonc vars). While off, the /points purchase card is
+// hidden and checkout returns 503 billing_disabled. The webhook stays
+// active either way so an already-paid session still grants points.
 // ============================================================
 
 import { json } from './util.js';
@@ -20,8 +26,14 @@ export function billingConfigured(env) {
   return Boolean(env.STRIPE_SECRET_KEY);
 }
 
+/** Published switch. Default off; set BILLING_ENABLED="true" to publish. */
+export function billingEnabled(env) {
+  return env.BILLING_ENABLED === 'true';
+}
+
 /** Create a Checkout Session for a POINT pack; returns { url }. */
 export async function createPointCheckout(env, reader, packId, origin) {
+  if (!billingEnabled(env)) return { error: 'billing_disabled', status: 503 };
   const pack = POINT_PACKS.find((p) => p.id === packId);
   if (!pack) return { error: 'invalid_pack', status: 400 };
   if (!billingConfigured(env)) return { error: 'billing_not_configured', status: 503 };
