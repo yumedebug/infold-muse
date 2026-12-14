@@ -534,6 +534,17 @@ input, textarea, select { font-family: inherit; font-size: 14.5px; color: var(--
 html[data-adfree="1"] .ad-meax-slot,
 html[data-adfree="1"] .ad-in-article { display: none !important; }
 
+/* support banner (Buy Me a Coffee) */
+.support-banner { display: flex; align-items: center; gap: 18px; width: 100%; margin: 2.4em 0; padding: 20px 24px; background: var(--bg-soft); border: 1px solid var(--border); border-left: 3px solid var(--primary); color: var(--text); text-decoration: none; box-sizing: border-box; }
+.support-banner:hover { border-color: var(--primary); }
+.support-banner .sb-kicker { font-size: 10px; font-weight: 800; letter-spacing: .12em; text-transform: uppercase; color: var(--primary); }
+.support-banner .sb-title { font-size: 17px; font-weight: 800; line-height: 1.4; margin-top: 4px; }
+.support-banner .sb-desc { font-size: 13px; color: var(--muted); line-height: 1.6; margin-top: 4px; }
+.support-banner .sb-cta { margin-left: auto; flex-shrink: 0; }
+.support-banner-wrap { padding: 8px 0; }
+.support-banner-wrap .support-banner { margin: 0; }
+@media (max-width: 640px) { .support-banner { flex-direction: column; align-items: flex-start; } .support-banner .sb-cta { margin-left: 0; } }
+
 /* ============ points / account (Liquid Glass) ============ */
 .pts-wrap { width: 100%; max-width: 880px; margin: 0 auto; display: flex; flex-direction: column; gap: 26px; padding: 26px 0 60px; }
 .pts-hero { position: relative; overflow: hidden; border-radius: 22px; padding: 30px 32px; background: linear-gradient(135deg, var(--primary-soft), var(--glass)); border: 1px solid var(--glass-border); box-shadow: inset 0 1px 0 var(--glass-hi), var(--shadow); backdrop-filter: blur(20px) saturate(160%); -webkit-backdrop-filter: blur(20px) saturate(160%); display: flex; align-items: center; justify-content: space-between; gap: 20px; flex-wrap: wrap; }
@@ -4725,6 +4736,13 @@ const MEAX_UNIT = 'unit-42ba5ed414cc';
 function adSlotHtml() {
   return '<div class="ad-meax-slot"></div>';
 }
+function supportBannerHtml() {
+  return '<a class="support-banner" href="https://www.buymeacoffee.com/shibuyacat" target="_blank" rel="noopener noreferrer">'
+    + '<span><span class="sb-kicker">Support INFOLD</span>'
+    + '<span class="sb-title" style="display:block">' + esc(t('support.title')) + '</span>'
+    + '<span class="sb-desc" style="display:block">' + esc(t('support.desc')) + '</span></span>'
+    + '<span class="sb-cta btn btn-primary btn-sm">' + esc(t('support.button')) + '</span></a>';
+}
 
 /* 本文のブロック(段落・見出し)の間に広告を 1〜2 回配置する。
    6ブロック以上: 1/3 と 2/3 の位置に2回 / 2〜5ブロック: 中央に1回 / 1ブロック以下: 広告なし */
@@ -4736,9 +4754,14 @@ function withAdSlots(parts) {
   else if (n >= 2) at.push(Math.floor((n - 1) / 2));
   if (!at.length) return parts.join('');
   let html = '';
+  let slotCount = 0;
   parts.forEach((part, i) => {
     html += part;
-    if (at.indexOf(i) !== -1) html += adSlotHtml();
+    if (at.indexOf(i) !== -1) {
+      html += adSlotHtml();
+      slotCount++;
+      if (slotCount === at.length) html += supportBannerHtml();
+    }
   });
   return html;
 }
@@ -5108,6 +5131,8 @@ async function renderHome(app) {
           <div class="load-more-wrap"><a class="btn btn-ghost" data-nav="/articles">${esc(t('common.loadMore'))} ${icon('arrow-right', 14)}</a></div>
         </div>
       </section>
+
+      <section class="support-banner-wrap"><div class="container">${supportBannerHtml()}</div></section>
 
       ${featured.length ? `
       <section class="section">
