@@ -83,10 +83,11 @@
     // Only set it (comma-separated hosts) if the API is called from another
     // origin (e.g. a custom domain or a separate Pages site).
     "ALLOWED_ORIGINS": "",
-    // Stripe POINT purchase publish switch. "false" = unpublished:
-    // purchase card hidden, checkout disabled (code kept). Flip to
-    // "true" and deploy to publish; secrets are separate (see billing.js).
-    "BILLING_ENABLED": "false"
+    // Stripe POINT purchase publish switch. "true" = published as
+    // soon as this version is deployed; "false" hides the purchase
+    // card and disables checkout (code kept). Secrets are separate
+    // (see billing.js).
+    "BILLING_ENABLED": "true"
   },
 
   "observability": {
