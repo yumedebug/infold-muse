@@ -532,7 +532,9 @@ input, textarea, select { font-family: inherit; font-size: 14.5px; color: var(--
 
 /* 広告なしモード（ポイント特典）: 広告・プロモーション枠を親コンテナごと非表示 */
 html[data-adfree="1"] .ad-meax-slot,
-html[data-adfree="1"] .ad-in-article { display: none !important; }
+html[data-adfree="1"] .ad-in-article,
+html[data-adfree="1"] .support-banner,
+html[data-adfree="1"] .support-banner-wrap { display: none !important; }
 
 /* support banner (Buy Me a Coffee) */
 .support-banner { display: flex; align-items: center; gap: 18px; width: 100%; margin: 2.4em 0; padding: 20px 24px; background: var(--bg-soft); border: 1px solid var(--border); border-left: 3px solid var(--primary); color: var(--text); text-decoration: none; box-sizing: border-box; }
