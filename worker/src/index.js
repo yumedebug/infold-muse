@@ -38,6 +38,9 @@ import {
   awardArticlePoints,
   spendPointsForAdFree,
   getAdFreeStatus,
+  createRedeemCodes,
+  listRedeemCodes,
+  redeemCode,
   getPointHistory,
   getPointsSummary,
   requireReader,
@@ -284,7 +287,7 @@ async function handleFetch(request, env, ctx) {
       if (
         path === '/api/auth/register' || path === '/api/auth/login' || path === '/api/auth/logout' ||
         path === '/api/auth/me' || path === '/api/points' || path === '/api/points/history' ||
-        path === '/api/points/ad-free' || path === '/api/billing/checkout' ||
+        path === '/api/points/ad-free' || path === '/api/points/redeem' || path === '/api/billing/checkout' ||
         /^\/api\/articles\/\d+\/complete$/.test(path)
       ) {
         return handleReader(request, env, url, path, method);
@@ -425,6 +428,13 @@ async function handleAdmin(request, env, url, path, method) {
 
   // ---- stats / dashboard ----
   if (method === 'GET' && path === '/api/admin/stats') return adminStats(env);
+  if (method === 'GET' && path === '/api/admin/codes') return json({ codes: await listRedeemCodes(env) });
+  if (method === 'POST' && path === '/api/admin/codes') {
+    const body = await readBodyJson(request);
+    const count = clampInt(body?.count, 1, 50, 3);
+    const days = clampInt(body?.days, 1, 365, 7);
+    return json({ codes: await createRedeemCodes(env, count, days) });
+  }
   if (method === 'POST' && path === '/api/admin/push/test') {
     const body = await readBodyJson(request);
     const endpoint = String(body?.endpoint || '').trim();
@@ -602,6 +612,14 @@ async function handleReader(request, env, url, path, method) {
     const { reader, response } = await requireReader(env, request);
     if (response) return response;
     return json(await getAdFreeStatus(env, reader.id));
+  }
+  if (method === 'POST' && path === '/api/points/redeem') {
+    const { reader, response } = await requireReader(env, request);
+    if (response) return response;
+    const body = await readBodyJson(request);
+    const res = await redeemCode(env, reader, body?.code);
+    if (res.error) return json({ error: res.error }, 400);
+    return json(res);
   }
   if (method === 'POST' && path === '/api/billing/checkout') {
     const { reader, response } = await requireReader(env, request);

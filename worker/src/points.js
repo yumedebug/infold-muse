@@ -266,3 +266,79 @@ export async function requireReader(env, request) {
   if (!reader) return { reader: null, response: json({ error: 'unauthorized', message: 'Login required' }, 401) };
   return { reader, response: null };
 }
+
+// ---- redeem codes (campaigns: 1 week ad-free) ----
+let codesTableReady = false;
+async function ensureCodesTable(env) {
+  if (codesTableReady) return;
+  await env.POINTS.prepare(
+    `CREATE TABLE IF NOT EXISTS redeem_codes (
+       id INTEGER PRIMARY KEY AUTOINCREMENT,
+       code TEXT NOT NULL UNIQUE,
+       duration_days INTEGER NOT NULL DEFAULT 7,
+       used_by INTEGER,
+       used_at TEXT,
+       created_at TEXT NOT NULL
+     )`
+  ).run();
+  codesTableReady = true;
+}
+
+function randomCode() {
+  const chars = 'ABCDEFGHJKMNPQRSTUVWXYZ23456789';
+  const bytes = new Uint8Array(8);
+  crypto.getRandomValues(bytes);
+  const body = Array.from(bytes, (b) => chars[b % chars.length]).join('');
+  return 'INFOLD-' + body.slice(0, 4) + '-' + body.slice(4);
+}
+
+export async function createRedeemCodes(env, count, durationDays) {
+  await ensureCodesTable(env);
+  const now = new Date().toISOString();
+  const codes = [];
+  for (let i = 0; i < count; i++) {
+    for (let attempt = 0; attempt < 10; attempt++) {
+      const code = randomCode();
+      try {
+        await env.POINTS.prepare(
+          'INSERT INTO redeem_codes (code, duration_days, created_at) VALUES (?, ?, ?)'
+        ).bind(code, durationDays, now).run();
+        codes.push(code);
+        break;
+      } catch (_) { /* unique collision: retry */ }
+    }
+  }
+  return codes;
+}
+
+export async function listRedeemCodes(env) {
+  await ensureCodesTable(env);
+  const rows = await env.POINTS.prepare(
+    'SELECT code, duration_days, used_by, used_at, created_at FROM redeem_codes ORDER BY id DESC LIMIT 100'
+  ).all();
+  return rows.results || [];
+}
+
+export async function redeemCode(env, reader, rawCode) {
+  await ensureCodesTable(env);
+  const code = String(rawCode || '').trim().toUpperCase();
+  if (!code) return { error: 'code_required' };
+  const now = new Date();
+  const nowIso = now.toISOString();
+  const claim = await env.POINTS.prepare(
+    'UPDATE redeem_codes SET used_by = ?, used_at = ? WHERE code = ? AND used_by IS NULL'
+  ).bind(reader.id, nowIso, code).run();
+  if (!claim.meta || claim.meta.changes === 0) return { error: 'invalid_code' };
+  const row = await env.POINTS.prepare(
+    'SELECT duration_days FROM redeem_codes WHERE code = ?'
+  ).bind(code).first();
+  const days = row && row.duration_days ? row.duration_days : 7;
+  const current = await getAdFreeStatus(env, reader.id);
+  const base = current.active && current.expiresAt ? new Date(current.expiresAt) : now;
+  const expires = new Date(base.getTime() + days * 24 * 60 * 60 * 1000);
+  await env.POINTS.prepare(
+    `INSERT INTO ad_free_periods (user_id, started_at, expires_at, points_spent, duration, created_at)
+     VALUES (?, ?, ?, 0, ?, ?)`
+  ).bind(reader.id, nowIso, expires.toISOString(), days * 24 * 60 * 60, nowIso).run();
+  return { ok: true, durationDays: days, expiresAt: expires.toISOString() };
+}

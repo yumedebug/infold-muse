@@ -3694,6 +3694,11 @@ const I18N = {
     'support.title': 'INFOLDを支援する',
     'support.desc': 'INFOLDは個人で運営しています。支援はサーバー代と開発の励みになります。',
     'support.button': 'Buy Me a Coffeeで支援',
+    'points.redeemTitle': '当選コードを使う',
+    'points.redeemDesc': '抽選などで受け取ったコードを入力すると、広告なし期間が付与されます。',
+    'points.redeemButton': 'コードを使う',
+    'points.redeemOk': '広告なし期間を付与しました',
+    'points.redeemNg': 'コードが正しくないか、使用済みです',
     'points.billingUnavailable': '現在、ポイント購入は準備中です',
     'points.historyAdFree6h': '広告なし6時間を利用',
     'points.historyAdFree24h': '広告なし24時間を利用',
@@ -4059,6 +4064,11 @@ const I18N = {
     'support.title': 'Support INFOLD',
     'support.desc': 'INFOLD is run by one person. Your support helps cover server costs and development.',
     'support.button': 'Support on Buy Me a Coffee',
+    'points.redeemTitle': 'Redeem a code',
+    'points.redeemDesc': 'Enter a code from a giveaway to add an ad-free period.',
+    'points.redeemButton': 'Redeem',
+    'points.redeemOk': 'Ad-free period added',
+    'points.redeemNg': 'Invalid or already used code',
     'points.historyAdFree6h': 'Used 6-hour ad removal',
     'points.historyAdFree24h': 'Used 24-hour ad removal',
     'points.historyAdFree7d': 'Used 7-day ad removal',
@@ -5902,6 +5912,14 @@ async function renderPoints(app) {
           <p><a data-nav="/tokushoho">${esc(t('points.tokushoho'))}</a></p>
         </div>` : '')}
         <div class="pts-card">
+          <h2>${icon('gift', 18)} ${esc(t('points.redeemTitle'))}</h2>
+          <p>${esc(t('points.redeemDesc'))}</p>
+          <div style="display:flex;gap:10px;flex-wrap:wrap">
+            <input id="redeem-input" type="text" placeholder="INFOLD-XXXX-XXXX" autocomplete="off" style="flex:1;min-width:200px;padding:10px 14px;border:1px solid var(--border);background:var(--bg);color:var(--text);font-family:var(--mono);text-transform:uppercase">
+            <button class="btn btn-primary" id="redeem-btn">${esc(t('points.redeemButton'))}</button>
+          </div>
+        </div>
+        <div class="pts-card">
           <h2>${icon('scroll-text', 18)} ${esc(t('points.historyTitle'))}</h2>
           ${hist.history && hist.history.length ? `
           <ul class="pts-history">
@@ -5924,6 +5942,23 @@ async function renderPoints(app) {
     $$('[data-buy-pack]', app).forEach((btn) => {
       btn.onclick = () => buyPointPack(btn.dataset.buyPack, btn);
     });
+    const redeemBtn = $('#redeem-btn', app);
+    if (redeemBtn) redeemBtn.onclick = async () => {
+      const input = $('#redeem-input', app);
+      const code = (input.value || '').trim();
+      if (!code) return;
+      redeemBtn.disabled = true;
+      try {
+        const res = await api.post('/api/points/redeem', { code });
+        toast(t('points.redeemOk'), 'success');
+        setAdFree(true);
+        if (res.expiresAt) scheduleAdFreeRefresh(res.expiresAt);
+        renderPoints($('#app'));
+      } catch (_) {
+        toast(t('points.redeemNg'), 'error');
+        redeemBtn.disabled = false;
+      }
+    };
     const purchaseResult = new URLSearchParams(location.search).get('purchase');
     if (purchaseResult === 'success') toast(t('points.purchaseSuccess'), 'success');
     else if (purchaseResult === 'cancel') toast(t('points.purchaseCancel'), 'info');
@@ -6171,9 +6206,31 @@ async function renderAdminDashboard(app, user) {
     '<div class="panel" id="push-panel"><div class="panel-head"><h2>' + esc(t('admin.webPushSubscribers')) + '</h2></div>' +
       '<div class="panel-actions"><button class="btn btn-ghost btn-sm" id="push-test-btn">' + esc(t('admin.pushTest')) + '</button></div>' +
       '<div id="push-test-result" class="small"></div></div>',
+    '<div class="panel" id="codes-panel"><div class="panel-head"><h2>当選コード（1週間広告なし）</h2></div>' +
+      '<div class="panel-actions"><button class="btn btn-ghost btn-sm" id="codes-gen-btn">コードを3個発行</button></div>' +
+      '<div id="codes-list" class="small"></div></div>',
     '<div class="panel" id="auto-panel"><div class="panel-head"><h2>' + esc(t('admin.automationCard')) + '</h2></div><div id="auto-body"><div class="skeleton sk-line w90"></div><div class="skeleton sk-line w60" style="margin-top:10px"></div></div></div>',
     '<div class="panel" id="latest-panel"><div class="panel-head"><h2>' + esc(t('admin.latestArticles')) + '</h2></div><div id="latest-body"><div class="skeleton sk-line w90"></div></div></div>',
   ].join(''));
+  const renderCodes = (codes) => {
+    const box = $('#codes-list');
+    if (!box) return;
+    box.innerHTML = codes && codes.length
+      ? codes.map((c) => '<div style="font-family:var(--mono);padding:3px 0">' + esc(c.code) + ' — ' + (c.used_by ? '使用済み' : '未使用') + '</div>').join('')
+      : 'まだコードがありません';
+  };
+  api.get('/api/admin/codes').then((r) => renderCodes(r.codes)).catch(() => {});
+  const codesBtn = $('#codes-gen-btn');
+  if (codesBtn) codesBtn.onclick = async () => {
+    codesBtn.disabled = true;
+    try {
+      await api.post('/api/admin/codes', { count: 3, days: 7 });
+      const r = await api.get('/api/admin/codes');
+      renderCodes(r.codes);
+      toast('コードを発行しました', 'success');
+    } catch (_) { toast(t('toast.error'), 'error'); }
+    finally { codesBtn.disabled = false; }
+  };
   const pushBtn = $('#push-test-btn');
   if (pushBtn) pushBtn.onclick = async () => {
     pushBtn.disabled = true;
