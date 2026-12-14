@@ -54,6 +54,7 @@ import {
   registerWebPushSubscription,
   unregisterWebPushSubscription,
   handleWebPushNotifications,
+  sendTestWebPush,
   notifyArticlePublishedWeb,
 } from './webpush.js';
 import {
@@ -424,6 +425,13 @@ async function handleAdmin(request, env, url, path, method) {
 
   // ---- stats / dashboard ----
   if (method === 'GET' && path === '/api/admin/stats') return adminStats(env);
+  if (method === 'POST' && path === '/api/admin/push/test') {
+    const body = await readBodyJson(request);
+    const endpoint = String(body?.endpoint || '').trim();
+    if (!endpoint) return json({ ok: false, error: 'endpoint_required' }, 400);
+    const result = await sendTestWebPush(env, endpoint);
+    return json(result, result.ok ? 200 : 502);
+  }
 
   // ---- articles ----
   if (method === 'GET' && path === '/api/admin/articles') return adminListArticles(env, url);

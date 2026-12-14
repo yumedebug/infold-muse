@@ -23,7 +23,10 @@ import { json } from './util.js';
 import { POINT_PACKS, grantPurchasedPoints } from './points.js';
 
 export function billingConfigured(env) {
-  return Boolean(env.STRIPE_SECRET_KEY);
+  // Both secrets are required: without the webhook secret a paid session
+  // could never grant points, so checkout must stay closed.
+  return /^sk_(test|live)_/.test(String(env.STRIPE_SECRET_KEY || ''))
+    && /^whsec_/.test(String(env.STRIPE_WEBHOOK_SECRET || ''));
 }
 
 /** Published switch. Default off; set BILLING_ENABLED="true" to publish. */
@@ -116,6 +119,15 @@ export async function handleStripeWebhook(request, env) {
 
   let event;
   try { event = JSON.parse(payload); } catch { return json({ error: 'bad_payload' }, 400); }
+
+  // Mode mismatch guard: a live event must never grant points while the
+  // configured secret key is a test key (and vice versa).
+  const keyMode = String(env.STRIPE_SECRET_KEY || '').startsWith('sk_live_') ? 'live'
+    : String(env.STRIPE_SECRET_KEY || '').startsWith('sk_test_') ? 'test' : null;
+  if (keyMode && typeof event.livemode === 'boolean'
+      && event.livemode !== (keyMode === 'live')) {
+    return json({ error: 'mode_mismatch' }, 400);
+  }
 
   if (event.type === 'checkout.session.completed') {
     const s = event.data && event.data.object;

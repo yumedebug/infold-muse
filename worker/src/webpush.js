@@ -241,6 +241,24 @@ async function sendWebPush(env, subscription, article) {
   return true;
 }
 
+/** Admin-only: send one test notification to a single subscription. */
+export async function sendTestWebPush(env, endpoint) {
+  if (!vapidConfigured(env)) return { ok: false, error: 'vapid_not_configured' };
+  const sub = await env.DB.prepare(
+    'SELECT endpoint, p256dh, auth FROM web_push_subscriptions WHERE endpoint = ?'
+  ).bind(endpoint).first().catch(() => null);
+  if (!sub) return { ok: false, error: 'subscription_not_found' };
+  try {
+    await sendWebPush(env, sub, { id: 0, title: 'INFOLD テスト通知です' });
+    return { ok: true };
+  } catch (err) {
+    if (err && (err.status === 404 || err.status === 410)) {
+      await deleteSubscription(env, endpoint);
+    }
+    return { ok: false, error: String((err && err.message) || err).slice(0, 200) };
+  }
+}
+
 async function deleteSubscription(env, endpoint) {
   await env.DB.prepare('DELETE FROM web_push_subscriptions WHERE endpoint = ?')
     .bind(endpoint)

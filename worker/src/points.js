@@ -251,7 +251,12 @@ export async function getPointsSummary(env, reader) {
     plans: AD_FREE_PLANS,
     // Billing unpublished by default (see billing.js): no packs, no card.
     billingEnabled: env.BILLING_ENABLED === 'true',
-    packs: env.BILLING_ENABLED === 'true' ? POINT_PACKS : [],
+    billingConfigured: /^sk_(test|live)_/.test(String(env.STRIPE_SECRET_KEY || ''))
+      && /^whsec_/.test(String(env.STRIPE_WEBHOOK_SECRET || '')),
+    packs: env.BILLING_ENABLED === 'true'
+      && /^sk_(test|live)_/.test(String(env.STRIPE_SECRET_KEY || ''))
+      && /^whsec_/.test(String(env.STRIPE_WEBHOOK_SECRET || ''))
+      ? POINT_PACKS : [],
   };
 }
 

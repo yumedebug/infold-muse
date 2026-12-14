@@ -3674,6 +3674,10 @@ const I18N = {
     'points.balanceBreakdown': 'うち購入分 {purchased} POINT（期限 {date}）',
     'points.purchaseSuccess': '購入ありがとうございます。ポイントを反映しました',
     'points.purchaseCancel': '購入をキャンセルしました',
+    'points.tokushoho': '特定商取引法に基づく表記',
+    'admin.pushTest': 'テスト通知を自分に送る',
+    'admin.pushTestSent': 'テスト通知を送信しました',
+    'admin.pushTestFailed': 'テスト通知の送信に失敗しました',
     'points.billingUnavailable': '現在、ポイント購入は準備中です',
     'points.historyAdFree6h': '広告なし6時間を利用',
     'points.historyAdFree24h': '広告なし24時間を利用',
@@ -4032,6 +4036,10 @@ const I18N = {
     'points.purchaseSuccess': 'Thank you! Your points have been added',
     'points.purchaseCancel': 'Purchase cancelled',
     'points.billingUnavailable': 'Point purchases are not available yet',
+    'points.tokushoho': 'Legal notice (Specified Commercial Transactions Act)',
+    'admin.pushTest': 'Send test notification to me',
+    'admin.pushTestSent': 'Test notification sent',
+    'admin.pushTestFailed': 'Failed to send test notification',
     'points.historyAdFree6h': 'Used 6-hour ad removal',
     'points.historyAdFree24h': 'Used 24-hour ad removal',
     'points.historyAdFree7d': 'Used 7-day ad removal',
@@ -4863,6 +4871,7 @@ async function renderNow() {
   if (path === '/notifications') return renderNotifications(app);
   if (path === '/account') return renderAccount(app);
   if (path === '/points') return renderPoints(app);
+  if (path === '/tokushoho') return renderTokushoho(app);
   if (path === '/admin' || path.startsWith('/admin/')) return renderAdmin(app, path, query);
   renderNotFound(app);
 }
@@ -5746,6 +5755,28 @@ async function renderAccount(app) {
   draw();
 }
 
+function renderTokushoho(app) {
+  setDocMeta(t('points.tokushoho') + ' | INFOLD', '', '', '/tokushoho');
+  const rows = [
+    ['販売事業者', 'TODO：事業者名を記入'],
+    ['運営責任者', 'TODO：責任者名を記入'],
+    ['所在地', 'TODO：住所を記入（請求があれば遅滞なく開示する旨の記載でも可）'],
+    ['連絡先', 'TODO：メールアドレスを記入'],
+    ['販売価格', 'INFOLD POINT 100ポイント 100円／550ポイント 500円／1,200ポイント 1,000円（税込）'],
+    ['商品代金以外の必要料金', 'なし（通信料はお客様のご負担となります）'],
+    ['支払方法', 'クレジットカード（Stripe）'],
+    ['支払時期', '購入手続き完了時'],
+    ['商品の引渡時期', '決済完了後、直ちにアカウントへポイントを付与します'],
+    ['ポイントの有効期限', '購入したポイントは購入日から180日間有効です。期限を過ぎたポイントは失効します'],
+    ['返品・キャンセル', 'デジタルコンテンツの性質上、購入後の返品・返金は原則としてお受けできません。誤購入等は連絡先までご相談ください'],
+    ['動作環境', '最新版の主要ブラウザ'],
+  ];
+  app.innerHTML = '<div class="container page-enter"><div class="pts-wrap">' +
+    '<div class="pts-card"><h2>' + esc(t('points.tokushoho')) + '</h2>' +
+    rows.map((r) => '<p><strong>' + esc(r[0]) + '</strong><br>' + esc(r[1]) + '</p>').join('') +
+    '</div></div></div>';
+}
+
 async function renderPoints(app) {
   setDocMeta(t('points.title') + ' | INFOLD', t('points.about1'), '', '/points');
   if (!state.reader) await refreshReaderState();
@@ -5816,6 +5847,7 @@ async function renderPoints(app) {
         <div class="pts-card">
           <h2>${icon('coins', 18)} ${esc(t('points.buyTitle'))}</h2>
           <p>${esc(t('points.buyDesc'))}</p>
+          <p><a data-nav="/tokushoho">${esc(t('points.tokushoho'))}</a></p>
           <div class="pts-grid">
             ${packs.map((pk) => `
               <div class="pts-plan">
@@ -5825,7 +5857,12 @@ async function renderPoints(app) {
                 <button class="btn btn-primary btn-block" data-buy-pack="${esc(pk.id)}">${esc(t('points.buy'))}</button>
               </div>`).join('')}
           </div>
-        </div>` : ''}
+        </div>` : (sum.billingEnabled ? `
+        <div class="pts-card">
+          <h2>${icon('coins', 18)} ${esc(t('points.buyTitle'))}</h2>
+          <p>${esc(t('points.billingUnavailable'))}</p>
+          <p><a data-nav="/tokushoho">${esc(t('points.tokushoho'))}</a></p>
+        </div>` : '')}
         <div class="pts-card">
           <h2>${icon('scroll-text', 18)} ${esc(t('points.historyTitle'))}</h2>
           ${hist.history && hist.history.length ? `
@@ -6093,9 +6130,28 @@ async function renderAdminDashboard(app, user) {
     '<div class="stat-grid" id="stats-grid">',
       Array.from({ length: 6 }, () => '<div class="stat-card"><span class="stat-ic">' + ADMIN_ICONS.grid + '</span><div class="skeleton sk-line w40" style="height:30px"></div><div class="skeleton sk-line w80" style="height:12px;margin-top:8px"></div></div>').join(''),
     '</div>',
+    '<div class="panel" id="push-panel"><div class="panel-head"><h2>' + esc(t('admin.webPushSubscribers')) + '</h2></div>' +
+      '<div class="panel-actions"><button class="btn btn-ghost btn-sm" id="push-test-btn">' + esc(t('admin.pushTest')) + '</button></div>' +
+      '<div id="push-test-result" class="small"></div></div>',
     '<div class="panel" id="auto-panel"><div class="panel-head"><h2>' + esc(t('admin.automationCard')) + '</h2></div><div id="auto-body"><div class="skeleton sk-line w90"></div><div class="skeleton sk-line w60" style="margin-top:10px"></div></div></div>',
     '<div class="panel" id="latest-panel"><div class="panel-head"><h2>' + esc(t('admin.latestArticles')) + '</h2></div><div id="latest-body"><div class="skeleton sk-line w90"></div></div></div>',
   ].join(''));
+  const pushBtn = $('#push-test-btn');
+  if (pushBtn) pushBtn.onclick = async () => {
+    pushBtn.disabled = true;
+    const out = $('#push-test-result');
+    try {
+      const registered = await registerWebPush();
+      if (!registered.ok) throw new Error(registered.reason || 'subscribe failed');
+      const endpoint = registered.subscription.endpoint;
+      const res = await api.post('/api/admin/push/test', { endpoint });
+      out.textContent = res.ok ? t('admin.pushTestSent') : t('admin.pushTestFailed') + ': ' + (res.error || '');
+      toast(out.textContent, res.ok ? 'success' : 'error');
+    } catch (err) {
+      out.textContent = t('admin.pushTestFailed') + ': ' + String((err && err.message) || err);
+      toast(out.textContent, 'error');
+    } finally { pushBtn.disabled = false; }
+  };
   try {
     const res = await api.get('/api/admin/stats');
     const s = res.stats;
