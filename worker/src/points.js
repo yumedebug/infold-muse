@@ -26,6 +26,68 @@ export const AD_FREE_PLANS = [
   { points: 70, durationHours: 168, durationLabel: '7d' },
 ];
 
+// Purchased points (Stripe). 1 POINT = 1 JPY at the base rate; larger
+// packs carry a bonus. Purchased points expire 180 days after purchase
+// (keeps them outside the prepaid-payment-instruments regime, which
+// exempts instruments usable only within 6 months of issuance).
+// Earned points never expire and live in point_balances as before.
+export const POINT_PACKS = [
+  { id: 'p100', points: 100, priceJpy: 100 },
+  { id: 'p550', points: 550, priceJpy: 500 },
+  { id: 'p1200', points: 1200, priceJpy: 1000 },
+];
+export const PURCHASED_EXPIRY_DAYS = 180;
+
+let lotsTableReady = false;
+async function ensureLotsTable(env) {
+  if (lotsTableReady) return;
+  await env.POINTS.prepare(
+    `CREATE TABLE IF NOT EXISTS point_lots (
+       id INTEGER PRIMARY KEY AUTOINCREMENT,
+       user_id INTEGER NOT NULL,
+       points_remaining INTEGER NOT NULL,
+       expires_at TEXT NOT NULL,
+       stripe_session_id TEXT UNIQUE,
+       created_at TEXT NOT NULL
+     )`
+  ).run();
+  lotsTableReady = true;
+}
+
+/** Unexpired purchased-point balance + nearest expiry. */
+export async function getPurchasedBalance(env, userId) {
+  await ensureLotsTable(env);
+  const now = new Date().toISOString();
+  const row = await env.POINTS.prepare(
+    `SELECT COALESCE(SUM(points_remaining), 0) AS total, MIN(expires_at) AS nearest
+     FROM point_lots WHERE user_id = ? AND points_remaining > 0 AND expires_at > ?`
+  ).bind(userId, now).first();
+  return {
+    points: row ? Number(row.total) : 0,
+    nearestExpiresAt: row && row.total > 0 ? row.nearest : null,
+  };
+}
+
+/**
+ * Grant purchased points from a completed Stripe Checkout session.
+ * Idempotent: the session id is UNIQUE, so webhook retries grant once.
+ */
+export async function grantPurchasedPoints(env, { sessionId, readerId, points }) {
+  await ensureLotsTable(env);
+  const now = new Date();
+  const expiresAt = new Date(now.getTime() + PURCHASED_EXPIRY_DAYS * 24 * 3600 * 1000).toISOString();
+  const insert = await env.POINTS.prepare(
+    `INSERT OR IGNORE INTO point_lots (user_id, points_remaining, expires_at, stripe_session_id, created_at)
+     VALUES (?, ?, ?, ?, ?)`
+  ).bind(readerId, points, expiresAt, sessionId, now.toISOString()).run();
+  if (insert.meta.changes === 0) return { granted: false, duplicate: true };
+  await env.POINTS.prepare(
+    `INSERT INTO point_history (user_id, amount, type, article_id, reason, created_at)
+     VALUES (?, ?, 'purchase', NULL, 'stripe_purchase', ?)`
+  ).bind(readerId, points, now.toISOString()).run();
+  return { granted: true, expiresAt };
+}
+
 async function getBalance(env, userId) {
   const row = await env.POINTS.prepare('SELECT points FROM point_balances WHERE user_id = ?')
     .bind(userId).first();
@@ -76,7 +138,7 @@ export async function awardArticlePoints(env, reader, articleId) {
     ).bind(reader.id, now),
   ]);
 
-  return { awarded: true, points: await getBalance(env, reader.id) };
+  return { awarded: true, points: await getTotalBalance(env, reader.id) };
 }
 
 /**
@@ -92,14 +154,43 @@ export async function spendPointsForAdFree(env, reader, planPoints) {
   const expiresIso = new Date(now.getTime() + plan.durationHours * 3600 * 1000).toISOString();
   const durationSeconds = plan.durationHours * 3600;
 
-  // Atomic spend: only succeeds when the balance covers the cost, so two
-  // concurrent requests can never spend the same points twice.
-  const spend = await env.POINTS.prepare(
-    `UPDATE point_balances SET points = points - ?, updated_at = ?
-     WHERE user_id = ? AND points >= ?`
-  ).bind(plan.points, nowIso, reader.id, plan.points).run();
-  if (spend.meta.changes === 0) {
-    return { ok: false, error: 'insufficient_points', points: await getBalance(env, reader.id) };
+  // Spend purchased lots first (nearest expiry first, so nothing the
+  // user paid for goes to waste), then the earned balance.
+  await ensureLotsTable(env);
+  const [earned, purchased] = await Promise.all([
+    getBalance(env, reader.id),
+    getPurchasedBalance(env, reader.id),
+  ]);
+  if (earned + purchased.points < plan.points) {
+    return { ok: false, error: 'insufficient_points', points: earned + purchased.points };
+  }
+  let remaining = plan.points;
+  if (purchased.points > 0) {
+    const lots = await env.POINTS.prepare(
+      `SELECT id, points_remaining FROM point_lots
+       WHERE user_id = ? AND points_remaining > 0 AND expires_at > ?
+       ORDER BY expires_at ASC, id ASC`
+    ).bind(reader.id, nowIso).all();
+    for (const lot of lots.results || []) {
+      if (remaining <= 0) break;
+      const take = Math.min(remaining, Number(lot.points_remaining));
+      const upd = await env.POINTS.prepare(
+        `UPDATE point_lots SET points_remaining = points_remaining - ?
+         WHERE id = ? AND points_remaining >= ?`
+      ).bind(take, lot.id, take).run();
+      if (upd.meta.changes > 0) remaining -= take;
+    }
+  }
+  if (remaining > 0) {
+    // Atomic spend of the earned balance: only succeeds when it covers
+    // the rest, so concurrent requests can never double-spend.
+    const spend = await env.POINTS.prepare(
+      `UPDATE point_balances SET points = points - ?, updated_at = ?
+       WHERE user_id = ? AND points >= ?`
+    ).bind(remaining, nowIso, reader.id, remaining).run();
+    if (spend.meta.changes === 0) {
+      return { ok: false, error: 'insufficient_points', points: await getTotalBalance(env, reader.id) };
+    }
   }
 
   await env.POINTS.batch([
@@ -113,7 +204,7 @@ export async function spendPointsForAdFree(env, reader, planPoints) {
     ).bind(reader.id, nowIso, expiresIso, plan.points, durationSeconds, nowIso),
   ]);
 
-  return { ok: true, plan: plan.points, expiresAt: expiresIso, points: await getBalance(env, reader.id) };
+  return { ok: true, plan: plan.points, expiresAt: expiresIso, points: await getTotalBalance(env, reader.id) };
 }
 
 /** Current ad-free status (server-side expires_at is the source of truth). */
@@ -136,13 +227,30 @@ export async function getPointHistory(env, userId, limit = 50) {
   return rows.results || [];
 }
 
+async function getTotalBalance(env, userId) {
+  const [earned, purchased] = await Promise.all([
+    getBalance(env, userId),
+    getPurchasedBalance(env, userId),
+  ]);
+  return earned + purchased.points;
+}
+
 /** Everything the /api/points page needs in one call. */
 export async function getPointsSummary(env, reader) {
-  const [balance, adFree] = await Promise.all([
+  const [earned, purchased, adFree] = await Promise.all([
     getBalance(env, reader.id),
+    getPurchasedBalance(env, reader.id),
     getAdFreeStatus(env, reader.id),
   ]);
-  return { points: balance, adFree, plans: AD_FREE_PLANS };
+  return {
+    points: earned + purchased.points,
+    earnedPoints: earned,
+    purchasedPoints: purchased.points,
+    purchasedExpiresAt: purchased.nearestExpiresAt,
+    adFree,
+    plans: AD_FREE_PLANS,
+    packs: POINT_PACKS,
+  };
 }
 
 /** Gate: requires a logged-in reader (401 otherwise). */

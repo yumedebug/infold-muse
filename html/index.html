@@ -3666,6 +3666,15 @@ const I18N = {
     'points.use': '利用する',
     'points.historyTitle': 'ポイント履歴',
     'points.historyRead': '記事を読了',
+    'points.historyPurchase': 'ポイントを購入',
+    'points.buyTitle': 'ポイントを購入',
+    'points.buyDesc': 'カード決済（Stripe）でポイントを購入できます。購入ポイントの有効期限は購入から180日です。',
+    'points.buy': '購入する',
+    'points.buyBonus': 'ボーナス付き',
+    'points.balanceBreakdown': 'うち購入分 {purchased} POINT（期限 {date}）',
+    'points.purchaseSuccess': '購入ありがとうございます。ポイントを反映しました',
+    'points.purchaseCancel': '購入をキャンセルしました',
+    'points.billingUnavailable': '現在、ポイント購入は準備中です',
     'points.historyAdFree6h': '広告なし6時間を利用',
     'points.historyAdFree24h': '広告なし24時間を利用',
     'points.historyAdFree7d': '広告なし7日間を利用',
@@ -4014,6 +4023,15 @@ const I18N = {
     'points.use': 'Use',
     'points.historyTitle': 'Point history',
     'points.historyRead': 'Read an article',
+    'points.historyPurchase': 'Purchased points',
+    'points.buyTitle': 'Buy points',
+    'points.buyDesc': 'Buy points by card (Stripe). Purchased points expire 180 days after purchase.',
+    'points.buy': 'Buy',
+    'points.buyBonus': 'with bonus',
+    'points.balanceBreakdown': 'incl. {purchased} purchased POINT (expires {date})',
+    'points.purchaseSuccess': 'Thank you! Your points have been added',
+    'points.purchaseCancel': 'Purchase cancelled',
+    'points.billingUnavailable': 'Point purchases are not available yet',
     'points.historyAdFree6h': 'Used 6-hour ad removal',
     'points.historyAdFree24h': 'Used 24-hour ad removal',
     'points.historyAdFree7d': 'Used 7-day ad removal',
@@ -5753,6 +5771,8 @@ async function renderPoints(app) {
     const points = sum.points || 0;
     const adFree = sum.adFree || { active: false };
     const plans = sum.plans || [];
+    const packs = sum.packs || [];
+    const purchasedPoints = sum.purchasedPoints || 0;
     app.innerHTML = `
     <div class="container page-enter">
       <div class="pts-wrap">
@@ -5760,6 +5780,7 @@ async function renderPoints(app) {
           <div>
             <div class="pts-balance-label">${esc(t('points.balanceLabel'))}</div>
             <div class="pts-balance">${Number(points).toLocaleString()}<small>POINT</small></div>
+            ${purchasedPoints > 0 ? '<div class="pts-remaining">' + esc(t('points.balanceBreakdown', { purchased: Number(purchasedPoints).toLocaleString(), date: fmtDate(sum.purchasedExpiresAt) })) + '</div>' : ''}
           </div>
           <div class="pts-status">
             <div>
@@ -5792,12 +5813,25 @@ async function renderPoints(app) {
           </div>
         </div>
         <div class="pts-card">
+          <h2>${icon('coins', 18)} ${esc(t('points.buyTitle'))}</h2>
+          <p>${esc(t('points.buyDesc'))}</p>
+          <div class="pts-grid">
+            ${packs.map((pk) => `
+              <div class="pts-plan">
+                <div class="pp-name">${pk.points > pk.priceJpy ? esc(t('points.buyBonus')) : esc(t('points.buyTitle'))}</div>
+                <div class="pp-points">${Number(pk.points).toLocaleString()}<small> POINT</small></div>
+                <div class="pp-dur">¥${Number(pk.priceJpy).toLocaleString()}</div>
+                <button class="btn btn-primary btn-block" data-buy-pack="${esc(pk.id)}">${esc(t('points.buy'))}</button>
+              </div>`).join('')}
+          </div>
+        </div>
+        <div class="pts-card">
           <h2>${icon('scroll-text', 18)} ${esc(t('points.historyTitle'))}</h2>
           ${hist.history && hist.history.length ? `
           <ul class="pts-history">
             ${hist.history.map((h) => {
               const amount = Number(h.amount) || 0;
-              const reasonKey = h.type === 'ad_free' ? (PTS_HIST_ADFREE[Math.abs(amount)] || 'points.historyRead') : 'points.historyRead';
+              const reasonKey = h.type === 'ad_free' ? (PTS_HIST_ADFREE[Math.abs(amount)] || 'points.historyRead') : h.type === 'purchase' ? 'points.historyPurchase' : 'points.historyRead';
               return `<li>
                 <span class="ph-amount ${amount > 0 ? 'pos' : 'neg'}">${amount > 0 ? '+' : ''}${amount.toLocaleString()} POINT</span>
                 <span class="ph-reason">${esc(t(reasonKey))}</span>
@@ -5811,6 +5845,13 @@ async function renderPoints(app) {
     $$('[data-use-plan]', app).forEach((btn) => {
       btn.onclick = () => useAdFreePlan(Number(btn.dataset.usePlan), points);
     });
+    $$('[data-buy-pack]', app).forEach((btn) => {
+      btn.onclick = () => buyPointPack(btn.dataset.buyPack, btn);
+    });
+    const purchaseResult = new URLSearchParams(location.search).get('purchase');
+    if (purchaseResult === 'success') toast(t('points.purchaseSuccess'), 'success');
+    else if (purchaseResult === 'cancel') toast(t('points.purchaseCancel'), 'info');
+    if (purchaseResult) history.replaceState(null, '', location.pathname);
   } catch (err) {
     app.innerHTML = '<div class="container" style="padding-top:40px">' + errorBox(err) + '</div>';
   }
@@ -5834,6 +5875,19 @@ async function useAdFreePlan(planPoints, currentBalance) {
     renderPoints($('#app'));
   } catch (err) {
     if (err.status === 409 || (err.data && err.data.error === 'insufficient_points')) toast(t('points.insufficient'), 'error');
+    else toast(t('toast.error'), 'error');
+  }
+}
+
+async function buyPointPack(packId, btn) {
+  if (btn) btn.disabled = true;
+  try {
+    const res = await api.post('/api/billing/checkout', { pack: packId });
+    if (res && res.url) { location.href = res.url; return; }
+    throw new Error('no checkout url');
+  } catch (err) {
+    if (btn) btn.disabled = false;
+    if (err.status === 503 || (err.data && err.data.error === 'billing_not_configured')) toast(t('points.billingUnavailable'), 'info');
     else toast(t('toast.error'), 'error');
   }
 }

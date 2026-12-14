@@ -42,6 +42,7 @@ import {
   getPointsSummary,
   requireReader,
 } from './points.js';
+import { createPointCheckout, handleStripeWebhook } from './billing.js';
 import {
   registerPushDevice,
   unregisterPushDevice,
@@ -274,11 +275,16 @@ async function handleFetch(request, env, ctx) {
       if (method === 'GET' && path === '/api/search') return searchArticles(env, url);
       if (method === 'GET' && path === '/api/ogp') return fetchOgpPreview(url);
       if (method === 'POST' && path === '/api/translate') return translateArticle(request, env);
+      // ---- Stripe webhook (signature-verified, no session/CSRF) ----
+      if (method === 'POST' && path === '/api/billing/webhook') {
+        return handleStripeWebhook(request, env);
+      }
       // ---- reader auth & points (points feature) ----
       if (
         path === '/api/auth/register' || path === '/api/auth/login' || path === '/api/auth/logout' ||
         path === '/api/auth/me' || path === '/api/points' || path === '/api/points/history' ||
-        path === '/api/points/ad-free' || /^\/api\/articles\/\d+\/complete$/.test(path)
+        path === '/api/points/ad-free' || path === '/api/billing/checkout' ||
+        /^\/api\/articles\/\d+\/complete$/.test(path)
       ) {
         return handleReader(request, env, url, path, method);
       }
@@ -588,6 +594,14 @@ async function handleReader(request, env, url, path, method) {
     const { reader, response } = await requireReader(env, request);
     if (response) return response;
     return json(await getAdFreeStatus(env, reader.id));
+  }
+  if (method === 'POST' && path === '/api/billing/checkout') {
+    const { reader, response } = await requireReader(env, request);
+    if (response) return response;
+    const body = await readBodyJson(request);
+    const res = await createPointCheckout(env, reader, String(body?.pack || ''), url.origin);
+    if (res.error) return json({ error: res.error }, res.status || 400);
+    return json({ url: res.url });
   }
   return json({ error: 'not_found' }, 404);
 }
