@@ -218,12 +218,13 @@ async function sendWebPush(env, subscription, article) {
   // Same shape the existing Android FCM path and html/sw.js push handler read.
   const payload = JSON.stringify({
     notification: {
-      title: 'INFOLD',
+      title: String(article.notifTitle || 'INFOLD').slice(0, 100),
       body: String(article.title || '新しい記事が公開されました').slice(0, 200),
     },
     data: {
-      article_id: String(article.id),
-      click_action: 'OPEN_ARTICLE',
+      article_id: String(article.id || 0),
+      click_action: article.url ? 'OPEN_URL' : 'OPEN_ARTICLE',
+      url: article.url || '',
     },
   });
   const body = await encryptPayload(
@@ -385,4 +386,27 @@ export async function notifyArticlePublishedWeb(env, articleId) {
   } catch (err) {
     console.log(`[webpush] notifyArticlePublishedWeb failed: ${String((err && err.message) || err).slice(0, 300)}`);
   }
+}
+
+/** Admin-only: broadcast one notification to every subscription. */
+export async function broadcastWebPush(env, { title, body, url }) {
+  if (!vapidConfigured(env)) return { ok: false, error: 'vapid_not_configured' };
+  const subs = await env.DB.prepare(
+    'SELECT endpoint, p256dh, auth FROM web_push_subscriptions ORDER BY id DESC LIMIT 5000'
+  ).all();
+  const subscriptions = subs.results || [];
+  let sent = 0, failed = 0, removed = 0;
+  await Promise.allSettled(subscriptions.map(async (sub) => {
+    try {
+      await sendWebPush(env, sub, { id: 0, notifTitle: title, title: body, url });
+      sent++;
+    } catch (err) {
+      failed++;
+      if (err && (err.status === 404 || err.status === 410)) {
+        await deleteSubscription(env, sub.endpoint);
+        removed++;
+      }
+    }
+  }));
+  return { ok: true, total: subscriptions.length, sent, failed, removed };
 }

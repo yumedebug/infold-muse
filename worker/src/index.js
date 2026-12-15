@@ -58,6 +58,7 @@ import {
   unregisterWebPushSubscription,
   handleWebPushNotifications,
   sendTestWebPush,
+  broadcastWebPush,
   notifyArticlePublishedWeb,
 } from './webpush.js';
 import {
@@ -283,6 +284,22 @@ async function handleFetch(request, env, ctx) {
       if (method === 'POST' && path === '/api/billing/webhook') {
         return handleStripeWebhook(request, env);
       }
+      if (method === 'POST' && path === '/api/support/click') {
+        const body = await readBodyJson(request).catch(() => null);
+        const place = ['footer', 'article', 'banner'].includes(body?.place) ? body.place : null;
+        if (place) {
+          await env.DB.prepare(
+            `CREATE TABLE IF NOT EXISTS support_clicks (
+               place TEXT PRIMARY KEY, count INTEGER NOT NULL DEFAULT 0, updated_at TEXT
+             )`
+          ).run().catch(() => {});
+          await env.DB.prepare(
+            `INSERT INTO support_clicks (place, count, updated_at) VALUES (?, 1, ?)
+             ON CONFLICT(place) DO UPDATE SET count = count + 1, updated_at = excluded.updated_at`
+          ).bind(place, new Date().toISOString()).run().catch(() => {});
+        }
+        return json({ ok: true });
+      }
       // ---- reader auth & points (points feature) ----
       if (
         path === '/api/auth/register' || path === '/api/auth/login' || path === '/api/auth/logout' ||
@@ -434,6 +451,15 @@ async function handleAdmin(request, env, url, path, method) {
     const count = clampInt(body?.count, 1, 50, 3);
     const days = clampInt(body?.days, 1, 365, 7);
     return json({ codes: await createRedeemCodes(env, count, days) });
+  }
+  if (method === 'POST' && path === '/api/admin/push/broadcast') {
+    const body = await readBodyJson(request);
+    const title = String(body?.title || 'INFOLD').trim().slice(0, 100) || 'INFOLD';
+    const text = String(body?.body || '').trim().slice(0, 200);
+    const url = String(body?.url || '').trim().slice(0, 500);
+    if (!text) return json({ ok: false, error: 'body_required' }, 400);
+    const result = await broadcastWebPush(env, { title, body: text, url });
+    return json(result, result.ok ? 200 : 502);
   }
   if (method === 'POST' && path === '/api/admin/push/test') {
     const body = await readBodyJson(request);
@@ -752,6 +778,9 @@ async function adminStats(env) {
       featured: featured?.c || 0,
       webPushSubscribers: await countOf('SELECT COUNT(*) AS c FROM web_push_subscriptions'),
       androidPushDevices: await countOf('SELECT COUNT(*) AS c FROM push_devices'),
+      supportClicks: await env.DB.prepare('SELECT place, count FROM support_clicks').all()
+        .then((r) => Object.fromEntries((r.results || []).map((x) => [x.place, x.count])))
+        .catch(() => ({})),
       lastPushArticleId: lastPush?.article_id || null,
       lastPushAt: lastPush?.sent_at || null,
     },

@@ -829,6 +829,9 @@ export async function getAutomationStatus(env) {
     },
     today: state || null,
     todayDate: today,
+    history: await env.DB.prepare(
+      'SELECT date, status, article_id, error, attempt_count, updated_at FROM automation_state ORDER BY date DESC LIMIT 7'
+    ).all().then((r) => r.results || []).catch(() => []),
   };
 }
 
