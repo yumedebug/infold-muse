@@ -5507,7 +5507,10 @@ function swReady() {
 async function getPushSubscription() {
   if (!pushApiSupported()) return null;
   try {
-    const reg = await swReady();
+    let reg = await swReady();
+    if (!reg && navigator.serviceWorker.getRegistration) {
+      reg = await navigator.serviceWorker.getRegistration('/').catch(() => null);
+    }
     if (!reg || !reg.pushManager) return null;
     return await reg.pushManager.getSubscription();
   } catch (_) { return null; }
@@ -5563,11 +5566,12 @@ async function renderNotifications(app) {
   if (pushState === 'off' && perm === 'granted') {
     const existing = await getPushSubscription();
     if (existing) {
+      // 購読が存在すれば有効。再送の成否で表示を未登録に戻さない
+      pushState = 'on';
       try {
         const payload = typeof existing.toJSON === 'function' ? existing.toJSON() : null;
         if (payload) await api.post('/api/push/subscribe', payload);
-        pushState = payload ? 'on' : 'off';
-      } catch (_) { pushState = 'off'; }
+      } catch (_) {}
     } else {
       const registered = await registerWebPush();
       pushState = registered.ok ? 'on' : 'off';
