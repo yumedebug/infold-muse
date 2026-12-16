@@ -375,6 +375,16 @@ input, textarea, select { font-family: inherit; font-size: 14.5px; color: var(--
 }
 .card-meta { display: flex; align-items: center; gap: 8px; margin-top: auto; padding-top: 4px; color: var(--faint); font-size: 12.5px; font-weight: 600; }
 .card-meta .dot { width: 3px; height: 3px; border-radius: 50%; background: var(--faint); }
+.bookmark-btn {
+  position: absolute; top: 10px; right: 10px; z-index: 4;
+  width: 34px; height: 34px; border-radius: 50%; border: 1px solid var(--glass-border);
+  background: var(--card); color: var(--muted); cursor: pointer;
+  display: flex; align-items: center; justify-content: center; padding: 0;
+}
+.bookmark-btn:hover { color: var(--primary); }
+.bookmark-btn.active { color: var(--primary); }
+.bookmark-btn.active svg { fill: currentColor; }
+.bookmark-btn-inline { position: static; width: auto; height: auto; border-radius: 999px; padding: 7px 14px; gap: 6px; font-size: 13px; font-weight: 700; }
 
 .grid { display: grid; gap: 22px; }
 .grid-2 { grid-template-columns: repeat(2, 1fr); }
@@ -3364,6 +3374,7 @@ const LUCIDE_PATHS = {
   "share-2": "<circle cx=\"18\" cy=\"5\" r=\"3\" /> <circle cx=\"6\" cy=\"12\" r=\"3\" /> <circle cx=\"18\" cy=\"19\" r=\"3\" /> <line x1=\"8.59\" x2=\"15.42\" y1=\"13.51\" y2=\"17.49\" /> <line x1=\"15.41\" x2=\"8.59\" y1=\"6.51\" y2=\"10.49\" />",
   "link": "<path d=\"M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71\" /> <path d=\"M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71\" />",
   "copy": "<rect width=\"14\" height=\"14\" x=\"8\" y=\"8\" rx=\"2\" ry=\"2\" /> <path d=\"M4 16c-1.1 0-2-.9-2-2V4c0-1.1.9-2 2-2h10c1.1 0 2 .9 2 2\" />",
+  "bookmark": "<path d=\"m19 21-7-4-7 4V5a2 2 0 0 1 2-2h10a2 2 0 0 1 2 2v16z\" />",
 };
 
 /* icon(name, size) -> 統一された Lucide SVG（装飾なので aria-hidden） */
@@ -3505,6 +3516,13 @@ const I18N = {
     'nav.technology': 'テクノロジー',
     'nav.itfis': 'ITFIS',
     'nav.notifications': '通知',
+    'nav.bookmarks': 'ブックマーク',
+    'bookmarks.title': 'ブックマーク',
+    'bookmarks.desc': 'このブラウザに保存した記事の一覧です。ログインは不要です。',
+    'bookmarks.empty': 'ブックマークした記事はまだありません。',
+    'bookmarks.add': 'ブックマーク',
+    'bookmarks.saved': 'ブックマークしました',
+    'bookmarks.removed': 'ブックマークを解除しました',
     'home.latestNews': 'Latest News',
     'home.latestNewsDesc': 'INFOLDが選ぶ、いま読むべきテクノロジーニュース。',
     'home.featuredStories': '注目ニュース',
@@ -3874,6 +3892,13 @@ const I18N = {
     'nav.technology': 'Technology',
     'nav.itfis': 'ITFIS',
     'nav.notifications': 'Notifications',
+    'nav.bookmarks': 'Bookmarks',
+    'bookmarks.title': 'Bookmarks',
+    'bookmarks.desc': 'Articles saved in this browser. No login required.',
+    'bookmarks.empty': 'No bookmarked articles yet.',
+    'bookmarks.add': 'Bookmark',
+    'bookmarks.saved': 'Bookmarked',
+    'bookmarks.removed': 'Bookmark removed',
     'home.latestNews': 'Latest News',
     'home.latestNewsDesc': 'The technology stories INFOLD recommends reading now.',
     'home.featuredStories': 'Featured Stories',
@@ -4384,6 +4409,7 @@ function renderHeader() {
       <a class="nav-link ${activeCat === 'ai' ? 'active' : ''}" data-nav="/category/ai">${esc(t('nav.ai'))}</a>
       <a class="nav-link ${activeCat === 'it' ? 'active' : ''}" data-nav="/category/it">${esc(t('nav.it'))}</a>
       <a class="nav-link ${activeCat === 'itfis' ? 'active' : ''}" data-nav="/itfis">${esc(t('nav.itfis'))}</a>
+      <a class="nav-link ${nowPath === '/bookmarks' ? 'active' : ''}" data-nav="/bookmarks">${esc(t('nav.bookmarks'))}</a>
     </nav>
     <div class="header-actions">
       <button class="ui-icon-btn" data-action="toggle-search" aria-label="${esc(t('nav.search'))}" title="${esc(t('nav.search'))}">
@@ -4428,6 +4454,7 @@ function renderHeader() {
     <a class="nav-link" data-nav="/category/it">${esc(t('nav.technology'))}</a>
     <a class="nav-link" data-nav="/itfis">${esc(t('nav.itfis'))}</a>
     <a class="nav-link" data-nav="/notifications">${esc(t('nav.notifications'))}</a>
+    <a class="nav-link" data-nav="/bookmarks">${esc(t('nav.bookmarks'))}</a>
     <div id="mobile-cat" class="mm-cats"></div>
     <div class="mm-section">
       <div class="lang-switch" role="group">
@@ -4589,6 +4616,50 @@ function parsePath() {
 function automatedLabel(a) {
   return a && a.source_name === 'ITFIS' ? 'ITFIS' : t('article.automated');
 }
+/* ---------------- bookmarks (localStorage only) ---------------- */
+const BOOKMARKS_KEY = 'infold_bookmarks';
+function loadBookmarks() {
+  try {
+    const list = JSON.parse(localStorage.getItem(BOOKMARKS_KEY) || '[]');
+    return Array.isArray(list) ? list.filter((b) => b && b.id) : [];
+  } catch (_) { return []; }
+}
+function isBookmarked(id) {
+  return loadBookmarks().some((b) => Number(b.id) === Number(id));
+}
+function toggleBookmark(article) {
+  const list = loadBookmarks();
+  const idx = list.findIndex((b) => Number(b.id) === Number(article.id));
+  if (idx >= 0) {
+    list.splice(idx, 1);
+    localStorage.setItem(BOOKMARKS_KEY, JSON.stringify(list));
+    return false;
+  }
+  list.unshift({
+    id: Number(article.id),
+    title: article.title || '',
+    description: article.description || '',
+    thumbnail: article.thumbnail || '',
+    category: article.category || 'other',
+    source_name: article.source_name || '',
+    published_at: article.published_at || article.created_at || '',
+    saved_at: new Date().toISOString(),
+  });
+  localStorage.setItem(BOOKMARKS_KEY, JSON.stringify(list.slice(0, 200)));
+  return true;
+}
+function bookmarkBtn(a, inline) {
+  const active = isBookmarked(a.id);
+  const data = esc(JSON.stringify({
+    id: a.id, title: a.title || '', description: a.description || '',
+    thumbnail: a.thumbnail || '', category: a.category || 'other',
+    source_name: a.source_name || '', published_at: a.published_at || a.created_at || '',
+  }));
+  return '<button type="button" class="bookmark-btn' + (inline ? ' bookmark-btn-inline' : '') + (active ? ' active' : '') +
+    '" data-bookmark="' + data + '" aria-pressed="' + active + '" aria-label="' + esc(t('bookmarks.add')) +
+    '" title="' + esc(t('bookmarks.add')) + '">' + icon('bookmark', inline ? 14 : 16) +
+    (inline ? '<span>' + esc(t('bookmarks.add')) + '</span>' : '') + '</button>';
+}
 function articleCard(a, opts) {
   opts = opts || {};
   const img = thumbSrc(a.thumbnail);
@@ -4600,6 +4671,7 @@ function articleCard(a, opts) {
   <a class="article-card" data-nav="/article/${a.id}">
     <div class="thumb">
       ${img ? '<img loading="lazy" src="' + esc(img) + '" alt="' + esc(a.title) + '" onerror="this.classList.add(\'img-fail\')">' : ''}
+      ${bookmarkBtn(a)}
     </div>
     <div class="card-body">
       <div class="card-badges">${badges.join('')}${a.is_automated ? '<span class="badge badge-neutral">' + icon('zap', 12) + esc(automatedLabel(a)) + '</span>' : ''}</div>
@@ -4917,6 +4989,7 @@ async function renderNow() {
   const mCat = path.match(/^\/category\/([^/]+)$/);
   if (mCat) return renderArticleList(app, query, decodeURIComponent(mCat[1]));
   if (path === '/search') return renderSearch(app, query);
+  if (path === '/bookmarks') return renderBookmarks(app);
   if (path === '/notifications') return renderNotifications(app);
   if (path === '/account') return renderAccount(app);
   if (path === '/points') return renderPoints(app);
@@ -5293,6 +5366,7 @@ async function renderArticleDetail(app, id) {
             <a class="share-btn" href="https://www.threads.net/intent/post?text=${shareEnc(shareText + ' ' + shareUrl)}" target="_blank" rel="noopener noreferrer">${icon('at-sign', 14)}<span>Threads</span></a>
             <a class="share-btn" href="https://www.linkedin.com/sharing/share-offsite/?url=${shareEnc(shareUrl)}" target="_blank" rel="noopener noreferrer">${icon('briefcase', 14)}<span>LinkedIn</span></a>
             <button class="share-btn" type="button" data-action="share-copy">${icon('link', 14)}<span>${esc(t('share.copy'))}</span></button>
+            ${bookmarkBtn(a, true)}
           </div>
         </div>
         <div class="article-body">
@@ -5335,6 +5409,7 @@ async function renderArticleDetail(app, id) {
     </div>`;
     hydrateLinkCards(app);
     injectMeax(app);
+    pingArticleView(a.id);
     fillRailNews(a.id);
     startReadingTracking(a.id);
     maybeTranslateArticle(app, a);
@@ -5386,6 +5461,27 @@ async function maybeTranslateArticle(app, a) {
   }
 }
 
+function renderBookmarks(app) {
+  setDocMeta(t('bookmarks.title') + ' | INFOLD', t('bookmarks.desc'), '', '/bookmarks');
+  const list = loadBookmarks();
+  app.innerHTML = `
+  <div class="container page-enter" style="padding-top:30px">
+    <div class="section-head"><h1 class="section-title">${esc(t('bookmarks.title'))}</h1></div>
+    <p style="color:var(--muted)">${esc(t('bookmarks.desc'))}</p>
+    ${list.length
+      ? '<div class="grid auto-grid" style="margin-top:18px">' + list.map((a) => articleCard(a)).join('') + '</div>'
+      : '<div style="margin-top:18px">' + stateBox(icon('bookmark'), t('bookmarks.empty'), '') + '</div>'}
+  </div>`;
+}
+/* 閲覧数カウント: 同一セッション内では1回だけ送る（サーバー側でも30分抑制） */
+function pingArticleView(id) {
+  try {
+    const key = 'infold_viewed_' + id;
+    if (sessionStorage.getItem(key)) return;
+    sessionStorage.setItem(key, '1');
+  } catch (_) { /* sessionStorage不可でも送る */ }
+  api.post('/api/articles/' + id + '/view', {}).catch(() => {});
+}
 async function renderSearch(app, query) {
   const q = query.get('q') || '';
   setDocMeta(t('search.title') + ' | INFOLD', t('search.placeholder'), '', '/search');
@@ -6228,6 +6324,7 @@ async function renderAdminDashboard(app, user) {
       '<div class="panel-actions"><button class="btn btn-ghost btn-sm" id="codes-gen-btn">コードを3個発行</button></div>' +
       '<div id="codes-list" class="small"></div></div>',
     '<div class="panel" id="auto-panel"><div class="panel-head"><h2>' + esc(t('admin.automationCard')) + '</h2></div><div id="auto-body"><div class="skeleton sk-line w90"></div><div class="skeleton sk-line w60" style="margin-top:10px"></div></div></div>',
+    '<div class="panel" id="views-panel"><div class="panel-head"><h2>閲覧数Top10</h2></div><div id="views-body"><div class="skeleton sk-line w90"></div></div></div>',
     '<div class="panel" id="latest-panel"><div class="panel-head"><h2>' + esc(t('admin.latestArticles')) + '</h2></div><div id="latest-body"><div class="skeleton sk-line w90"></div></div></div>',
   ].join(''));
   const renderCodes = (codes) => {
@@ -6305,6 +6402,12 @@ async function renderAdminDashboard(app, user) {
         '<div class="info-item"><div class="k">支援リンククリック</div><div class="v">フッター ' + ((s.supportClicks || {}).footer || 0) + ' / 記事下 ' + ((s.supportClicks || {}).article || 0) + ' / バナー ' + ((s.supportClicks || {}).banner || 0) + '</div></div>' +
       '</div>' +
       '<div class="panel-actions"><a class="btn btn-ghost btn-sm" data-nav="/admin/settings">' + esc(t('admin.settings.title')) + ' ' + icon('arrow-right', 14) + '</a></div>';
+    const topViews = res.topViews || [];
+    $('#views-body').innerHTML = (topViews.length
+      ? '<div class="table-wrap"><table class="data-table"><thead><tr><th>#</th><th>' + esc(t('admin.articlesTable.title')) + '</th><th>閲覧数</th><th></th></tr></thead><tbody>' +
+        topViews.map((v, i) => '<tr><td>' + (i + 1) + '</td><td class="td-title">' + esc(v.title) + '</td><td>' + v.count + '</td><td><a class="btn btn-ghost btn-sm" data-nav="/article/' + v.id + '">記事</a></td></tr>').join('') +
+        '</tbody></table></div>'
+      : '<div style="padding:20px 0">まだ閲覧データがありません</div>');
     const latest = res.latest || [];
     $('#latest-body').innerHTML = (latest.length
       ? '<div class="table-wrap"><table class="data-table"><thead><tr><th>' + esc(t('admin.articlesTable.title')) + '</th><th>' + esc(t('admin.articlesTable.category')) + '</th><th>' + esc(t('admin.articlesTable.status')) + '</th><th>' + esc(t('admin.articlesTable.updated')) + '</th><th></th></tr></thead><tbody>' +
@@ -6313,7 +6416,7 @@ async function renderAdminDashboard(app, user) {
       : '<div style="padding:20px 0">' + esc(t('admin.articlesTable.empty')) + '</div>');
   } catch (err) {
     $('#stats-grid').innerHTML = '<div class="admin-error">' + errorBox(err) + '</div>';
-    $('#auto-body').innerHTML = ''; $('#latest-body').innerHTML = '';
+    $('#auto-body').innerHTML = ''; $('#latest-body').innerHTML = ''; const vb = $('#views-body'); if (vb) vb.innerHTML = '';
   }
 }
 
@@ -7070,6 +7173,26 @@ function setLang(lang) {
 }
 
 document.addEventListener('click', (e) => {
+  const bmEl = e.target.closest('[data-bookmark]');
+  if (bmEl) {
+    e.preventDefault();
+    e.stopPropagation();
+    try {
+      const article = JSON.parse(bmEl.getAttribute('data-bookmark'));
+      const saved = toggleBookmark(article);
+      document.querySelectorAll('[data-bookmark]').forEach((el) => {
+        try {
+          if (Number(JSON.parse(el.getAttribute('data-bookmark')).id) === Number(article.id)) {
+            el.classList.toggle('active', saved);
+            el.setAttribute('aria-pressed', String(saved));
+          }
+        } catch (_) {}
+      });
+      toast(t(saved ? 'bookmarks.saved' : 'bookmarks.removed'), 'success');
+      if (currentPath() === '/bookmarks') render();
+    } catch (_) {}
+    return;
+  }
   const navEl = e.target.closest('[data-nav]');
   if (navEl) {
     e.preventDefault();

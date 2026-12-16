@@ -284,6 +284,10 @@ async function handleFetch(request, env, ctx) {
       if (method === 'POST' && path === '/api/billing/webhook') {
         return handleStripeWebhook(request, env);
       }
+      if (method === 'POST' && /^\/api\/articles\/\d+\/view$/.test(path)) {
+        if (!csrfOk(request, env, url)) return json({ error: 'csrf_rejected' }, 403);
+        return recordArticleView(request, env, Number(path.split('/')[3]));
+      }
       if (method === 'POST' && path === '/api/support/click') {
         const body = await readBodyJson(request).catch(() => null);
         const place = ['footer', 'article', 'banner'].includes(body?.place) ? body.place : null;
@@ -764,6 +768,15 @@ async function adminStats(env) {
       return row?.c || 0;
     } catch { return 0; }
   };
+  let topViews = [];
+  try {
+    const tv = await env.DB.prepare(
+      `SELECT v.article_id AS id, a.title AS title, v.count AS count
+       FROM article_views v JOIN articles a ON a.id = v.article_id
+       ORDER BY v.count DESC, v.article_id DESC LIMIT 10`
+    ).all();
+    topViews = tv.results || [];
+  } catch { /* table not created yet */ }
   let lastPush = null;
   try {
     lastPush = await env.DB.prepare(
@@ -785,6 +798,7 @@ async function adminStats(env) {
       lastPushAt: lastPush?.sent_at || null,
     },
     latest: latest.results || [],
+    topViews,
     automation,
   });
 }
@@ -1194,20 +1208,47 @@ async function buildCardMeta(env, url, path) {
     let article = null;
     try {
       article = await env.DB.prepare(
-        "SELECT title, description, thumbnail, category FROM articles WHERE id = ? AND status = 'published'"
+        "SELECT title, description, thumbnail, category, published_at, updated_at FROM articles WHERE id = ? AND status = 'published'"
       ).bind(Number(articleMatch[1])).first();
     } catch (err) {
       article = null;
     }
     if (article && article.title) {
       const ownImage = absoluteImageUrl(article.thumbnail, origin);
+      const image = ownImage || categoryOgImage(origin, article.category);
+      const canonical = origin + '/article/' + articleMatch[1];
+      const isoOrNull = (v) => {
+        if (!v) return null;
+        const d = new Date(v);
+        return Number.isNaN(d.getTime()) ? null : d.toISOString();
+      };
+      const published = isoOrNull(article.published_at);
+      const modified = isoOrNull(article.updated_at) || published;
+      const jsonLd = {
+        '@context': 'https://schema.org',
+        '@type': 'NewsArticle',
+        headline: textOr(article.title, DEFAULT_TITLE, 200),
+        description: textOr(article.description, DEFAULT_DESC, 300),
+        image: [image],
+        author: { '@type': 'Organization', name: SITE_NAME, url: origin },
+        publisher: {
+          '@type': 'Organization',
+          name: SITE_NAME,
+          url: origin,
+          logo: { '@type': 'ImageObject', url: brandImage },
+        },
+        mainEntityOfPage: { '@type': 'WebPage', '@id': canonical },
+      };
+      if (published) jsonLd.datePublished = published;
+      if (modified) jsonLd.dateModified = modified;
       return {
         type: 'article',
         title: textOr(article.title, DEFAULT_TITLE, 120) + ' | ' + SITE_NAME,
         desc: textOr(article.description, DEFAULT_DESC, 300),
-        image: ownImage || categoryOgImage(origin, article.category),
-        canonical: origin + '/article/' + articleMatch[1],
+        image,
+        canonical,
         imageIsBrand: !ownImage,
+        jsonLd,
       };
     }
     return meta;
@@ -1296,8 +1337,66 @@ async function htmlResponse(assetResp, env, url, path) {
   html = setMetaTag(html, 'name', 'description', meta.desc);
   html = html.replace(/<link rel="canonical" href="[^"]*">/, '<link rel="canonical" href="' + escAttr(meta.canonical) + '">');
   html = html.replace(/<title>[\s\S]*?<\/title>/, '<title>' + escAttr(meta.title) + '</title>');
+  if (meta.jsonLd) {
+    const ld = JSON.stringify(meta.jsonLd).replace(/</g, '\\u003c');
+    html = html.replace('</head>', '<script type="application/ld+json">' + ld + '</script>\n</head>');
+  }
 
   headers.delete('Content-Length');
   headers.set('Content-Type', 'text/html; charset=utf-8');
   return new Response(html, { status: assetResp.status, headers });
+}
+
+// ============================================================
+// 記事閲覧数（重複抑制つき）
+// ・同一閲覧者（IP+UAのSHA-256ハッシュのみ保存、生IPは保存しない）が
+//   同じ記事を30分以内に再表示しても数えない
+// ・テーブルは自動作成（既存の作法に合わせる）
+// ============================================================
+const VIEW_DEDUP_MS = 30 * 60 * 1000;
+async function ensureViewTables(env) {
+  await env.DB.prepare(
+    `CREATE TABLE IF NOT EXISTS article_views (
+       article_id INTEGER PRIMARY KEY, count INTEGER NOT NULL DEFAULT 0, updated_at TEXT
+     )`
+  ).run();
+  await env.DB.prepare(
+    `CREATE TABLE IF NOT EXISTS article_view_dedup (
+       article_id INTEGER NOT NULL, viewer_hash TEXT NOT NULL, last_at INTEGER NOT NULL,
+       PRIMARY KEY (article_id, viewer_hash)
+     )`
+  ).run();
+}
+async function recordArticleView(request, env, id) {
+  if (!env.DB || !Number.isInteger(id) || id <= 0) return json({ error: 'not_found' }, 404);
+  const article = await env.DB.prepare(
+    "SELECT id FROM articles WHERE id = ? AND status = 'published'"
+  ).bind(id).first().catch(() => null);
+  if (!article) return json({ error: 'not_found' }, 404);
+  await ensureViewTables(env);
+  const ip = request.headers.get('CF-Connecting-IP') || '';
+  const ua = request.headers.get('User-Agent') || '';
+  const digest = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(ip + '|' + ua));
+  const viewerHash = [...new Uint8Array(digest)].map((b) => b.toString(16).padStart(2, '0')).join('');
+  const now = Date.now();
+  const prev = await env.DB.prepare(
+    'SELECT last_at FROM article_view_dedup WHERE article_id = ? AND viewer_hash = ?'
+  ).bind(id, viewerHash).first().catch(() => null);
+  if (prev && now - prev.last_at < VIEW_DEDUP_MS) {
+    const row = await env.DB.prepare('SELECT count FROM article_views WHERE article_id = ?').bind(id).first().catch(() => null);
+    return json({ ok: true, counted: false, count: row?.count || 0 });
+  }
+  await env.DB.prepare(
+    `INSERT INTO article_view_dedup (article_id, viewer_hash, last_at) VALUES (?, ?, ?)
+     ON CONFLICT(article_id, viewer_hash) DO UPDATE SET last_at = excluded.last_at`
+  ).bind(id, viewerHash, now).run();
+  await env.DB.prepare(
+    `INSERT INTO article_views (article_id, count, updated_at) VALUES (?, 1, ?)
+     ON CONFLICT(article_id) DO UPDATE SET count = count + 1, updated_at = excluded.updated_at`
+  ).bind(id, new Date(now).toISOString()).run();
+  // 古い重複抑制レコードを掃除（個人情報はハッシュのみだが溜めない）
+  await env.DB.prepare('DELETE FROM article_view_dedup WHERE last_at < ?')
+    .bind(now - VIEW_DEDUP_MS * 48).run().catch(() => {});
+  const row = await env.DB.prepare('SELECT count FROM article_views WHERE article_id = ?').bind(id).first().catch(() => null);
+  return json({ ok: true, counted: true, count: row?.count || 1 });
 }
