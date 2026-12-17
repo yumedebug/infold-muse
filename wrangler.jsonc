@@ -87,7 +87,10 @@
     // soon as this version is deployed; "false" hides the purchase
     // card and disables checkout (code kept). Secrets are separate
     // (see billing.js).
-    "BILLING_ENABLED": "false"
+    "BILLING_ENABLED": "false",
+    // Buy Me a Coffee support flow switch. "false" hides the banner
+    // and buttons (code and click counting kept); default shown.
+    "SUPPORT_ENABLED": "true"
   },
 
   "observability": {

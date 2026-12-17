@@ -1311,6 +1311,9 @@ async function htmlResponse(assetResp, env, url, path) {
 
   const meta = await buildCardMeta(env, url, path);
   let html = await assetResp.text();
+  // 支援導線スイッチ: SUPPORT_ENABLED="false" のときだけ非表示（既定は表示）
+  const supportOn = env.SUPPORT_ENABLED !== 'false';
+  html = html.replace(/<html([^>]*)>/, '<html$1 data-support="' + (supportOn ? '1' : '0') + '">');
 
   html = setMetaTag(html, 'property', 'og:type', meta.type);
   html = setMetaTag(html, 'property', 'og:site_name', SITE_NAME);

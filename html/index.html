@@ -546,6 +546,13 @@ html[data-adfree="1"] .ad-in-article,
 html[data-adfree="1"] .support-banner,
 html[data-adfree="1"] .support-banner-wrap { display: none !important; }
 
+/* 支援導線スイッチ（SUPPORT_ENABLED=false でWorkerが data-support="0" を付ける） */
+html[data-support="0"] .support-banner,
+html[data-support="0"] .support-banner-wrap,
+html[data-support="0"] .support-note,
+html[data-support="0"] [data-support-place] { display: none !important; }
+html[data-support="0"] p:has(> [data-support-place]) { display: none !important; }
+
 /* support banner (Buy Me a Coffee) */
 .support-banner { display: flex; align-items: center; gap: 18px; width: 100%; margin: 2.4em 0; padding: 20px 24px; background: var(--bg-soft); border: 1px solid var(--border); border-left: 3px solid var(--primary); color: var(--text); text-decoration: none; box-sizing: border-box; }
 .support-banner:hover { border-color: var(--primary); }
@@ -1792,7 +1799,13 @@ section { margin: 0; }
 .ticker-item:hover { color: var(--primary); }
 .ticker-cat { color: var(--primary); font-size: 11px; font-weight: 800; letter-spacing: .08em; margin-right: 8px; }
 @media (prefers-reduced-motion: reduce) {
-  .ticker-track { animation: none; }
+  html { scroll-behavior: auto; }
+  *, *::before, *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+  }
+  .ticker-track { animation: none !important; }
   .ticker { overflow-x: auto; }
 }
 .header-inner { display: flex; align-items: center; gap: 28px; height: calc(var(--header-h) - 38px); }
@@ -3842,6 +3855,7 @@ const I18N = {
     'automation.runFailed': '自動投稿に失敗しました',
     'share.title': 'この記事を共有',
     'share.copy': 'リンクをコピー',
+    'share.native': '共有…',
     'share.copied': 'リンクをコピーしました',
     'share.instagramHint': 'リンクをコピーしました。Instagramに貼り付けて共有してください。',
     'share.copyFailed': 'リンクをコピーできませんでした',
@@ -4218,6 +4232,7 @@ const I18N = {
     'automation.runFailed': 'Automation failed',
     'share.title': 'Share this article',
     'share.copy': 'Copy link',
+    'share.native': 'Share…',
     'share.copied': 'Link copied',
     'share.instagramHint': 'Link copied. Paste it into Instagram to share.',
     'share.copyFailed': 'Could not copy the link',
@@ -5366,6 +5381,7 @@ async function renderArticleDetail(app, id) {
             <a class="share-btn" href="https://www.threads.net/intent/post?text=${shareEnc(shareText + ' ' + shareUrl)}" target="_blank" rel="noopener noreferrer">${icon('at-sign', 14)}<span>Threads</span></a>
             <a class="share-btn" href="https://www.linkedin.com/sharing/share-offsite/?url=${shareEnc(shareUrl)}" target="_blank" rel="noopener noreferrer">${icon('briefcase', 14)}<span>LinkedIn</span></a>
             <button class="share-btn" type="button" data-action="share-copy">${icon('link', 14)}<span>${esc(t('share.copy'))}</span></button>
+            ${navigator.share ? '<button class="share-btn" type="button" data-action="share-native">' + icon('share-2', 14) + '<span>' + esc(t('share.native')) + '</span></button>' : ''}
             ${bookmarkBtn(a, true)}
           </div>
         </div>
@@ -5388,7 +5404,7 @@ async function renderArticleDetail(app, id) {
             <div class="rail-news" id="rail-news"></div>
           </aside>
         </div>
-        <div class="points-note">
+        <div class="points-note support-note">
           <strong>${esc(t('support.title'))}</strong>
           <span class="pn-text">${esc(t('support.desc'))}</span>
           <a class="btn btn-primary btn-sm" data-support-place="article" href="https://www.buymeacoffee.com/infoldtech" target="_blank" rel="noopener noreferrer">${icon('coffee', 14)} ${esc(t('support.button'))}</a>
@@ -7228,6 +7244,14 @@ document.addEventListener('click', (e) => {
     case 'toggle-menu': $('#mobile-menu').classList.toggle('open'); break;
     case 'share-copy': {
       copyCurrentLink().then((ok) => toast(ok ? t('share.copied') : t('share.copyFailed'), ok ? 'success' : 'error'));
+      break;
+    }
+    case 'share-native': {
+      if (navigator.share) {
+        navigator.share({ title: document.title, url: CANONICAL_ORIGIN + location.pathname }).catch(() => {});
+      } else {
+        copyCurrentLink().then((ok) => toast(ok ? t('share.copied') : t('share.copyFailed'), ok ? 'success' : 'error'));
+      }
       break;
     }
     case 'share-instagram': {
