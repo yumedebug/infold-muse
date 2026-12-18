@@ -31,6 +31,10 @@ const RSS_SOURCES = [
   { name: 'Google News', url: 'https://news.google.com/rss?hl=ja&gl=JP&ceid=JP:ja&topic=tc' },
   { name: 'GIZMODO', url: 'https://www.gizmodo.jp/index.xml' },
   { name: 'GIGAZINE', url: 'https://gigazine.net/news/rss_2.0/' },
+  // Official OpenAI announcements. Direct publisher links with real
+  // og:image pages; forceSource keeps source_name 'OpenAI' even when a
+  // title happens to contain ' - '.
+  { name: 'OpenAI', url: 'https://openai.com/news/rss.xml', forceSource: true },
 ];
 
 const CATEGORY_ALIASES = {
@@ -328,7 +332,7 @@ function extractFirstImage(html) {
   return m && /^https?:\/\//i.test(m[1]) ? m[1] : '';
 }
 
-function parseRss(xml, fallbackSource) {
+function parseRss(xml, fallbackSource, forceSource = false) {
   const items = [];
   const itemRe = /<item>([\s\S]*?)<\/item>/g;
   let m;
@@ -340,7 +344,8 @@ function parseRss(xml, fallbackSource) {
     const descRaw = extractTag(body, 'description');
     const desc = stripTags(descRaw);
     const sourceMatch = descRaw.match(/<font[^>]*color=["']?#6f6f6f["']?[^>]*>([\s\S]*?)<\/font>/i);
-    const source = stripTags(sourceMatch ? sourceMatch[1] : '') ||
+    const source = forceSource ? fallbackSource :
+      stripTags(sourceMatch ? sourceMatch[1] : '') ||
       (String(title).includes(' - ') ? String(title).split(' - ').pop() : '') ||
       fallbackSource;
     const enclosure = body.match(/<enclosure[^>]+url=["']([^"']+)["']/i);
@@ -373,7 +378,7 @@ async function fetchRssSources() {
       });
       if (!resp.ok) throw new Error(`HTTP ${resp.status}`);
       const xml = await resp.text();
-      const items = parseRss(xml, src.name);
+      const items = parseRss(xml, src.name, src.forceSource);
       return items.slice(0, 12);
     } catch (err) {
       console.log(`[openrouter] RSS source ${src.name} failed: ${String((err && err.message) || err).slice(0, 200)}`);
@@ -416,7 +421,7 @@ export async function syncNewsItems(env) {
   let count = 0;
 
   const rss = await fetchRssSources();
-  for (const item of rss.slice(0, 30)) {
+  for (const item of rss.slice(0, 48)) {
     try { await upsertNewsItem(env, item); count += 1; } catch (err) {
       console.log(`[openrouter] news upsert failed: ${String((err && err.message) || err).slice(0, 200)}`);
     }
@@ -463,7 +468,7 @@ export async function listNewsItems(env, limit = 50) {
   // Only offer items the tech-only prompt will accept, so manual generation
   // from the admin studio never fails just because the source is off-topic.
   return (rows.results || [])
-    .filter((n) => isTechnologyTopic(`${n.title || ''} ${n.description || ''}`))
+    .filter((n) => isTechnologyTopic(`${n.title || ''} ${n.description || ''} ${n.source_name || ''}`))
     .slice(0, clampInt(limit, 1, 100, 50));
 }
 
@@ -486,7 +491,7 @@ async function listScheduledCandidates(env, limit = 6) {
   ).bind(clampInt(limit * 4, 1, 100, 24)).all();
   // Keep only technology stories; non-tech items are never auto-published.
   return (rows.results || [])
-    .filter((n) => isTechnologyTopic(`${n.title || ''} ${n.description || ''}`))
+    .filter((n) => isTechnologyTopic(`${n.title || ''} ${n.description || ''} ${n.source_name || ''}`))
     .slice(0, clampInt(limit, 1, 100, 6));
 }
 

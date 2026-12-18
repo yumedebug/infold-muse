@@ -30,6 +30,7 @@ const RSS_SOURCES = [
   { name: 'Google News', url: 'https://news.google.com/rss?hl=ja&gl=JP&ceid=JP:ja&topic=tc' },
   { name: 'GIZMODO', url: 'https://www.gizmodo.jp/index.xml' },
   { name: 'GIGAZINE', url: 'https://gigazine.net/news/rss_2.0/' },
+  { name: 'OpenAI', url: 'https://openai.com/news/rss.xml' },
 ];
 
 /** Effective Gemini model: env override wins, otherwise the default constant */
@@ -204,7 +205,7 @@ async function generateArticle(env) {
     if (existingUrls.has(item.link)) continue;
     if (existingTitles.some((t) => t === nt || t.includes(nt) || nt.includes(t))) continue;
     // テクノロジー記事だけを採用する（グルメ・自治体・芸能などはスキップ）
-    if (!isTechnologyNews(item.title, '')) continue;
+    if (!isTechnologyNews(item.title, `${item.source || ''} ${item.description || ''}`)) continue;
     candidate = item;
     break;
   }
