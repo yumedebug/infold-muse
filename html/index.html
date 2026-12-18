@@ -3653,6 +3653,7 @@ const I18N = {
     'article.automated': '自動生成',
     'article.featured': 'おすすめ',
     'article.related': '関連記事',
+    'article.toc': '目次',
     'article.noRelated': '関連記事はありません',
     'article.readOriginal': '元記事を読む',
     'article.linkLoading': 'リンク情報を取得中…',
@@ -4030,6 +4031,7 @@ const I18N = {
     'article.automated': 'Auto-generated',
     'article.featured': 'Featured',
     'article.related': 'Related articles',
+    'article.toc': 'Contents',
     'article.noRelated': 'No related articles',
     'article.readOriginal': 'Read the original article',
     'article.linkLoading': 'Loading link preview…',
@@ -5104,6 +5106,30 @@ function categoryIntro(slug) {
   const item = CATEGORY_INTRO[slug] || CATEGORY_INTRO.other;
   return state.lang === 'en' ? item.en : item.ja;
 }
+/* 目次: 本文のh2から生成（2つ未満なら出さない） */
+function buildToc(app) {
+  const prose = $('.prose', app);
+  if (!prose) return;
+  const old = $('.article-toc', app);
+  if (old) old.remove();
+  const heads = $$('h2', prose);
+  if (heads.length < 2) return;
+  heads.forEach((h, i) => { h.id = 'toc-' + (i + 1); h.style.scrollMarginTop = '90px'; });
+  const nav = document.createElement('nav');
+  nav.className = 'article-toc';
+  nav.setAttribute('aria-label', t('article.toc'));
+  nav.style.cssText = 'border:1px solid var(--border);padding:16px 20px;margin:0 0 28px';
+  nav.innerHTML = '<div style="font-weight:700;margin-bottom:10px">' + esc(t('article.toc')) + '</div>' +
+    heads.map((h, i) => '<a href="#" data-toc="' + (i + 1) + '" style="display:block;padding:4px 0;color:var(--muted)">' + esc(h.textContent) + '</a>').join('');
+  nav.addEventListener('click', (e) => {
+    const a = e.target.closest('[data-toc]');
+    if (!a) return;
+    e.preventDefault();
+    const target = document.getElementById('toc-' + a.dataset.toc);
+    if (target) target.scrollIntoView({ behavior: 'smooth', block: 'start' });
+  });
+  prose.parentNode.insertBefore(nav, prose);
+}
 /* 読了時間の目安（日本語は1分あたり約450字で計算） */
 function readingMinutes(text) {
   const len = String(text || '').replace(/\s+/g, '').length;
@@ -5423,6 +5449,7 @@ async function renderArticleDetail(app, id) {
         <div class="grid grid-3">${res.related.map((r) => articleCard(r)).join('')}</div>
       </section>` : ''}
     </div>`;
+    buildToc(app);
     hydrateLinkCards(app);
     injectMeax(app);
     pingArticleView(a.id);
@@ -5457,6 +5484,7 @@ async function maybeTranslateArticle(app, a) {
   }
   const prose = $('.prose', app);
   if (prose) prose.innerHTML = renderContent(translated);
+  buildToc(app);
   // Re-hydrate any OGP link cards created by the translated text.
   hydrateLinkCards(app);
   injectMeax(app);
@@ -5470,6 +5498,7 @@ async function maybeTranslateArticle(app, a) {
     btn.onclick = () => {
       const p = $('.prose', app);
       if (p) p.innerHTML = renderContent(a.content);
+      buildToc(app);
       injectMeax(p);
       btn.remove();
     };
@@ -5506,7 +5535,7 @@ async function renderSearch(app, query) {
     <header class="page-head">
       <h1 class="page-title">${esc(t('search.title'))}</h1>
       <form class="search-form" id="search-form">
-        <input class="search-input" type="search" id="search-input" value="${esc(q)}" placeholder="${esc(t('search.placeholder'))}" autofocus>
+        <input class="search-input" type="search" id="search-input" value="${esc(q)}" placeholder="${esc(t('search.placeholder'))}" maxlength="100" autofocus>
         <button class="btn btn-primary" type="submit">${esc(t('search.submit'))}</button>
       </form>
     </header>
@@ -6341,6 +6370,7 @@ async function renderAdminDashboard(app, user) {
       '<div id="codes-list" class="small"></div></div>',
     '<div class="panel" id="auto-panel"><div class="panel-head"><h2>' + esc(t('admin.automationCard')) + '</h2></div><div id="auto-body"><div class="skeleton sk-line w90"></div><div class="skeleton sk-line w60" style="margin-top:10px"></div></div></div>',
     '<div class="panel" id="views-panel"><div class="panel-head"><h2>閲覧数Top10</h2></div><div id="views-body"><div class="skeleton sk-line w90"></div></div></div>',
+    '<div class="panel" id="charts-panel"><div class="panel-head"><h2>閲覧の推移（直近14日）とカテゴリ別</h2></div><div id="charts-body"><div class="skeleton sk-line w90"></div></div></div>',
     '<div class="panel" id="latest-panel"><div class="panel-head"><h2>' + esc(t('admin.latestArticles')) + '</h2></div><div id="latest-body"><div class="skeleton sk-line w90"></div></div></div>',
   ].join(''));
   const renderCodes = (codes) => {
@@ -6424,6 +6454,20 @@ async function renderAdminDashboard(app, user) {
         topViews.map((v, i) => '<tr><td>' + (i + 1) + '</td><td class="td-title">' + esc(v.title) + '</td><td>' + v.count + '</td><td><a class="btn btn-ghost btn-sm" data-nav="/article/' + v.id + '">記事</a></td></tr>').join('') +
         '</tbody></table></div>'
       : '<div style="padding:20px 0">まだ閲覧データがありません</div>');
+    const daily = res.dailyViews || [];
+    const catViews = res.categoryViews || [];
+    const barRow = (label, count, max) => '<div style="display:flex;align-items:center;gap:10px;padding:3px 0"><span style="width:92px;flex:none;color:var(--muted);font-size:13px">' + esc(label) + '</span><span style="flex:1;background:var(--border);height:14px;position:relative"><span style="position:absolute;inset:0 auto 0 0;width:' + (max ? Math.round((count / max) * 100) : 0) + '%;background:var(--accent,#83C441)"></span></span><span style="width:48px;flex:none;text-align:right;font-size:13px">' + count + '</span></div>';
+    const maxDaily = Math.max(0, ...daily.map((d) => d.count));
+    const maxCat = Math.max(0, ...catViews.map((c) => c.count));
+    $('#charts-body').innerHTML =
+      '<div style="font-weight:700;margin:6px 0 8px">日別閲覧数</div>' +
+      (daily.some((d) => d.count > 0)
+        ? daily.map((d) => barRow(d.day.slice(5), d.count, maxDaily)).join('')
+        : '<div style="padding:8px 0;color:var(--muted)">まだ日別データがありません（今日の閲覧から記録が始まります）</div>') +
+      '<div style="font-weight:700;margin:18px 0 8px">カテゴリ別閲覧数（累計）</div>' +
+      (catViews.length
+        ? catViews.map((c) => barRow(categoryName(c.category), c.count, maxCat)).join('')
+        : '<div style="padding:8px 0;color:var(--muted)">まだ閲覧データがありません</div>');
     const latest = res.latest || [];
     $('#latest-body').innerHTML = (latest.length
       ? '<div class="table-wrap"><table class="data-table"><thead><tr><th>' + esc(t('admin.articlesTable.title')) + '</th><th>' + esc(t('admin.articlesTable.category')) + '</th><th>' + esc(t('admin.articlesTable.status')) + '</th><th>' + esc(t('admin.articlesTable.updated')) + '</th><th></th></tr></thead><tbody>' +

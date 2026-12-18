@@ -716,13 +716,26 @@ async function getArticle(env, path) {
   ).bind(id).first();
   if (!row) return json({ error: 'not_found' }, 404);
 
-  const related = await env.DB.prepare(
+  const relatedRows = (await env.DB.prepare(
     `SELECT id, title, description, thumbnail, category, published_at
      FROM articles WHERE status = 'published' AND category = ? AND id != ?
      ORDER BY published_at DESC, id DESC LIMIT 3`
-  ).bind(row.category, id).all();
+  ).bind(row.category, id).all()).results || [];
+  // 同カテゴリで3件に満たない場合は最新記事で補完する
+  if (relatedRows.length < 3) {
+    const seen = new Set([id, ...relatedRows.map((r) => r.id)]);
+    const fill = (await env.DB.prepare(
+      `SELECT id, title, description, thumbnail, category, published_at
+       FROM articles WHERE status = 'published' AND id != ?
+       ORDER BY published_at DESC, id DESC LIMIT 10`
+    ).bind(id).all()).results || [];
+    for (const r of fill) {
+      if (relatedRows.length >= 3) break;
+      if (!seen.has(r.id)) relatedRows.push(r);
+    }
+  }
 
-  return json({ article: row, related: related.results || [] });
+  return json({ article: row, related: relatedRows });
 }
 
 async function listCategories(env) {
@@ -737,13 +750,17 @@ async function listCategories(env) {
 async function searchArticles(env, url) {
   const q = String(url.searchParams.get('q') || '').trim();
   if (!q) return json({ articles: [], total: 0, q: '' });
-  const like = `%${q}%`;
+  if (q.length > 100) return json({ error: 'query_too_long' }, 400);
+  const limit = clampInt(url.searchParams.get('limit'), 1, 50, 50);
+  // LIKE のワイルドカードを無効化して文字どおり検索する
+  const like = `%${q.replace(/[\\%_]/g, '\\$&')}%`;
   const rows = await env.DB.prepare(
     `SELECT id, title, description, thumbnail, category, featured, source_name, published_at
      FROM articles WHERE status = 'published'
-       AND (title LIKE ? OR description LIKE ? OR content LIKE ? OR category LIKE ?)
-     ORDER BY published_at DESC, featured DESC, id DESC LIMIT 50`
-  ).bind(like, like, like, like).all();
+       AND (title LIKE ? ESCAPE '\\' OR description LIKE ? ESCAPE '\\'
+         OR content LIKE ? ESCAPE '\\' OR category LIKE ? ESCAPE '\\')
+     ORDER BY published_at DESC, featured DESC, id DESC LIMIT ?`
+  ).bind(like, like, like, like, limit).all();
   return json({ articles: rows.results || [], total: (rows.results || []).length, q });
 }
 
@@ -777,6 +794,29 @@ async function adminStats(env) {
     ).all();
     topViews = tv.results || [];
   } catch { /* table not created yet */ }
+  // 日別閲覧（直近14日、JST。データが無い日は0で埋める）
+  let dailyViews = [];
+  try {
+    const dv = await env.DB.prepare(
+      'SELECT day, count FROM article_view_daily ORDER BY day DESC LIMIT 14'
+    ).all();
+    const byDay = Object.fromEntries((dv.results || []).map((x) => [x.day, x.count]));
+    const todayJst = new Date(Date.now() + 9 * 60 * 60 * 1000);
+    for (let i = 13; i >= 0; i--) {
+      const d = new Date(todayJst.getTime() - i * 86400000).toISOString().slice(0, 10);
+      dailyViews.push({ day: d, count: byDay[d] || 0 });
+    }
+  } catch { /* table not created yet */ }
+  // カテゴリ別閲覧（累計）
+  let categoryViews = [];
+  try {
+    const cv = await env.DB.prepare(
+      `SELECT a.category AS category, SUM(v.count) AS count
+       FROM article_views v JOIN articles a ON a.id = v.article_id
+       GROUP BY a.category ORDER BY count DESC`
+    ).all();
+    categoryViews = cv.results || [];
+  } catch { /* table not created yet */ }
   let lastPush = null;
   try {
     lastPush = await env.DB.prepare(
@@ -799,6 +839,8 @@ async function adminStats(env) {
     },
     latest: latest.results || [],
     topViews,
+    dailyViews,
+    categoryViews,
     automation,
   });
 }
@@ -1364,6 +1406,11 @@ async function ensureViewTables(env) {
      )`
   ).run();
   await env.DB.prepare(
+    `CREATE TABLE IF NOT EXISTS article_view_daily (
+       day TEXT PRIMARY KEY, count INTEGER NOT NULL DEFAULT 0
+     )`
+  ).run();
+  await env.DB.prepare(
     `CREATE TABLE IF NOT EXISTS article_view_dedup (
        article_id INTEGER NOT NULL, viewer_hash TEXT NOT NULL, last_at INTEGER NOT NULL,
        PRIMARY KEY (article_id, viewer_hash)
@@ -1397,6 +1444,12 @@ async function recordArticleView(request, env, id) {
     `INSERT INTO article_views (article_id, count, updated_at) VALUES (?, 1, ?)
      ON CONFLICT(article_id) DO UPDATE SET count = count + 1, updated_at = excluded.updated_at`
   ).bind(id, new Date(now).toISOString()).run();
+  // 日別集計（JSTの日付で数える、管理画面の推移グラフ用）
+  const jstDay = new Date(now + 9 * 60 * 60 * 1000).toISOString().slice(0, 10);
+  await env.DB.prepare(
+    `INSERT INTO article_view_daily (day, count) VALUES (?, 1)
+     ON CONFLICT(day) DO UPDATE SET count = count + 1`
+  ).bind(jstDay).run().catch(() => {});
   // 古い重複抑制レコードを掃除（個人情報はハッシュのみだが溜めない）
   await env.DB.prepare('DELETE FROM article_view_dedup WHERE last_at < ?')
     .bind(now - VIEW_DEDUP_MS * 48).run().catch(() => {});
