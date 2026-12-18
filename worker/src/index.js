@@ -137,12 +137,30 @@ async function sitemapResponse(env) {
 }
 
 /** Latest published articles as an RSS 2.0 feed. */
-async function rssResponse(env) {
-  const res = await env.DB.prepare(
-    `SELECT id, title, description, content, published_at, updated_at
-       FROM articles WHERE status = 'published'
-      ORDER BY published_at DESC, id DESC LIMIT 50`
-  ).all();
+async function rssResponse(env, categorySlug) {
+  let category = null;
+  if (categorySlug) {
+    category = await env.DB.prepare(
+      'SELECT name, name_en, slug FROM categories WHERE slug = ?'
+    ).bind(categorySlug).first().catch(() => null);
+    if (!category) {
+      return new Response('Not found', {
+        status: 404,
+        headers: { 'Content-Type': 'text/plain; charset=utf-8' },
+      });
+    }
+  }
+  const res = category
+    ? await env.DB.prepare(
+        `SELECT id, title, description, content, published_at, updated_at
+           FROM articles WHERE status = 'published' AND category = ?
+          ORDER BY published_at DESC, id DESC LIMIT 20`
+      ).bind(category.slug).all()
+    : await env.DB.prepare(
+        `SELECT id, title, description, content, published_at, updated_at
+           FROM articles WHERE status = 'published'
+          ORDER BY published_at DESC, id DESC LIMIT 50`
+      ).all();
   const items = (res.results || []).map((a) => {
     const link = `${SITE_ORIGIN}/article/${a.id}`;
     const description = textExcerpt(a.description || a.content) || 'INFOLDの記事を読む';
@@ -155,11 +173,22 @@ async function rssResponse(env) {
       `<guid isPermaLink="true">${xmlEscape(link)}</guid>` +
       `</item>`;
   }).join('');
+  const channelTitle = category ? `INFOLD | ${category.name}` : 'INFOLD';
+  const channelLink = category
+    ? `${SITE_ORIGIN}/category/${encodeURIComponent(category.slug)}`
+    : `${SITE_ORIGIN}/`;
+  const selfLink = category
+    ? `${SITE_ORIGIN}/category/${encodeURIComponent(category.slug)}/rss.xml`
+    : `${SITE_ORIGIN}/rss.xml`;
+  const channelDesc = category
+    ? `INFOLDの${category.name}カテゴリの最新ニュースをお届けするRSSフィードです。`
+    : 'IT・AI・テクノロジーの最新ニュースをお届けするINFOLDのRSSフィードです。';
   const body = `<?xml version="1.0" encoding="UTF-8"?>\n` +
-    `<rss version="2.0"><channel>` +
-    `<title>INFOLD</title>` +
-    `<link>${SITE_ORIGIN}/</link>` +
-    `<description>IT・AI・テクノロジーの最新ニュースをお届けするINFOLDのRSSフィードです。</description>` +
+    `<rss version="2.0" xmlns:atom="http://www.w3.org/2005/Atom"><channel>` +
+    `<title>${xmlEscape(channelTitle)}</title>` +
+    `<link>${xmlEscape(channelLink)}</link>` +
+    `<atom:link href="${xmlEscape(selfLink)}" rel="self" type="application/rss+xml"/>` +
+    `<description>${xmlEscape(channelDesc)}</description>` +
     `<language>ja</language>` +
     items +
     `</channel></rss>`;
@@ -224,6 +253,44 @@ export default {
     );
   },
 };
+
+const KNOWN_PAGE_ROUTES = new Set([
+  '/', '/articles', '/itfis', '/search', '/bookmarks', '/notifications',
+  '/account', '/points', '/tokushoho',
+  '/admin', '/admin/login', '/admin/articles', '/admin/articles/new',
+  '/admin/categories', '/admin/ai', '/admin/settings',
+]);
+
+function isKnownPageRoute(path) {
+  if (KNOWN_PAGE_ROUTES.has(path)) return true;
+  if (/^\/article\/\d+$/.test(path)) return true;
+  if (/^\/category\/[^/]+$/.test(path)) return true;
+  if (/^\/admin\/articles\/\d+\/edit$/.test(path)) return true;
+  return false;
+}
+
+/** Known route shape + (for article/category) the row actually exists.
+ *  DB errors fail open so an outage never 404s the whole site. */
+async function pageRouteExists(env, path) {
+  if (!isKnownPageRoute(path)) return false;
+  const articleMatch = /^\/article\/(\d+)$/.exec(path);
+  if (articleMatch && env.DB) {
+    const row = await env.DB.prepare(
+      "SELECT id FROM articles WHERE id = ? AND status = 'published'"
+    ).bind(Number(articleMatch[1])).first().catch(() => 'error');
+    return row !== null;
+  }
+  const categoryMatch = /^\/category\/([^/]+)$/.exec(path);
+  if (categoryMatch && env.DB) {
+    let slug = categoryMatch[1];
+    try { slug = decodeURIComponent(slug); } catch (_) { /* keep raw */ }
+    const row = await env.DB.prepare(
+      'SELECT slug FROM categories WHERE slug = ?'
+    ).bind(slug).first().catch(() => 'error');
+    return row !== null;
+  }
+  return true;
+}
 
 async function handleFetch(request, env, ctx) {
   const url = new URL(request.url);
@@ -369,6 +436,12 @@ async function handleFetch(request, env, ctx) {
       return headSafe(Response.redirect(`${SITE_ORIGIN}/rss.xml`, 301));
     }
     if (seoRead && path === '/rss.xml') return headSafe(await rssResponse(env));
+    const catRssMatch = /^\/category\/([^/]+)\/rss\.xml$/.exec(path);
+    if (seoRead && catRssMatch) {
+      let slug = catRssMatch[1];
+      try { slug = decodeURIComponent(slug); } catch (_) { /* keep raw */ }
+      return headSafe(await rssResponse(env, slug));
+    }
 
     // ---- Static assets (SPA) ----
     if (readOnly && env.ASSETS) {
@@ -393,11 +466,22 @@ async function handleFetch(request, env, ctx) {
           headers: { 'Content-Type': 'text/plain; charset=utf-8' },
         }));
       }
-      // SPA fallback: unknown front-end route -> index.html
+      // Trailing slash on a known page route -> canonical without slash.
+      if (path.length > 1 && path.endsWith('/') && isKnownPageRoute(path.slice(0, -1))) {
+        const target = new URL(url.toString());
+        target.pathname = path.slice(0, -1);
+        return stripBody(Response.redirect(target.toString(), 301));
+      }
+      // SPA fallback only for known front-end routes. Unknown page URLs,
+      // missing articles and unknown categories are real 404s (the SPA
+      // still renders its JP/EN not-found screen, with a 404 status).
       // Note: fetch '/' (not '/index.html') because Cloudflare redirects
       // /index.html -> / with 307, which would defeat the SPA fallback.
       const indexUrl = new URL('/', url);
       const fallback = await env.ASSETS.fetch(new Request(indexUrl.toString(), assetReq));
+      if (!(await pageRouteExists(env, path))) {
+        return stripBody(await htmlResponse(fallback, env, url, path, 404));
+      }
       return stripBody(await htmlResponse(fallback, env, url, path));
     }
     return new Response('Not found', { status: 404 });
@@ -735,7 +819,24 @@ async function getArticle(env, path) {
     }
   }
 
-  return json({ article: row, related: relatedRows });
+  // 前後記事（公開順。prev=古い方、next=新しい方）
+  const stamp = row.published_at || row.created_at || '';
+  const prev = await env.DB.prepare(
+    `SELECT id, title, thumbnail, category, published_at FROM articles
+      WHERE status = 'published'
+        AND (COALESCE(published_at, created_at, '') < ?
+             OR (COALESCE(published_at, created_at, '') = ? AND id < ?))
+      ORDER BY COALESCE(published_at, created_at, '') DESC, id DESC LIMIT 1`
+  ).bind(stamp, stamp, id).first().catch(() => null);
+  const next = await env.DB.prepare(
+    `SELECT id, title, thumbnail, category, published_at FROM articles
+      WHERE status = 'published'
+        AND (COALESCE(published_at, created_at, '') > ?
+             OR (COALESCE(published_at, created_at, '') = ? AND id > ?))
+      ORDER BY COALESCE(published_at, created_at, '') ASC, id ASC LIMIT 1`
+  ).bind(stamp, stamp, id).first().catch(() => null);
+
+  return json({ article: row, related: relatedRows, prev: prev || null, next: next || null });
 }
 
 async function listCategories(env) {
@@ -1283,7 +1384,28 @@ async function buildCardMeta(env, url, path) {
       };
       if (published) jsonLd.datePublished = published;
       if (modified) jsonLd.dateModified = modified;
+      let prevUrl = null;
+      let nextUrl = null;
+      try {
+        const stamp = article.published_at || '';
+        const prevRow = await env.DB.prepare(
+          `SELECT id FROM articles WHERE status = 'published'
+             AND (COALESCE(published_at, created_at, '') < ?
+                  OR (COALESCE(published_at, created_at, '') = ? AND id < ?))
+           ORDER BY COALESCE(published_at, created_at, '') DESC, id DESC LIMIT 1`
+        ).bind(stamp, stamp, Number(articleMatch[1])).first();
+        const nextRow = await env.DB.prepare(
+          `SELECT id FROM articles WHERE status = 'published'
+             AND (COALESCE(published_at, created_at, '') > ?
+                  OR (COALESCE(published_at, created_at, '') = ? AND id > ?))
+           ORDER BY COALESCE(published_at, created_at, '') ASC, id ASC LIMIT 1`
+        ).bind(stamp, stamp, Number(articleMatch[1])).first();
+        if (prevRow) prevUrl = origin + '/article/' + prevRow.id;
+        if (nextRow) nextUrl = origin + '/article/' + nextRow.id;
+      } catch (_) { /* rel=prev/next は無くても致命的ではない */ }
       return {
+        prevUrl,
+        nextUrl,
         type: 'article',
         title: textOr(article.title, DEFAULT_TITLE, 120) + ' | ' + SITE_NAME,
         desc: textOr(article.description, DEFAULT_DESC, 300),
@@ -1317,6 +1439,10 @@ async function buildCardMeta(env, url, path) {
         image: categoryOgImage(origin, category.slug),
         canonical: origin + '/category/' + encodeURIComponent(category.slug || categoryMatch[1]),
         imageIsBrand: true,
+        feed: {
+          href: origin + '/category/' + encodeURIComponent(category.slug) + '/rss.xml',
+          title: 'INFOLD | ' + name + ' RSS',
+        },
       };
     }
     return meta;
@@ -1343,7 +1469,7 @@ async function buildCardMeta(env, url, path) {
   return meta;
 }
 
-async function htmlResponse(assetResp, env, url, path) {
+async function htmlResponse(assetResp, env, url, path, statusOverride) {
   const headers = new Headers(assetResp.headers);
   headers.set('Cache-Control', 'no-cache, must-revalidate');
   // HTML でなければそのまま返す
@@ -1352,6 +1478,11 @@ async function htmlResponse(assetResp, env, url, path) {
   }
 
   const meta = await buildCardMeta(env, url, path);
+  if (statusOverride === 404) {
+    meta.title = 'ページが見つかりません | ' + SITE_NAME;
+    meta.desc = 'お探しのページは存在しないか、移動しました。';
+    meta.canonical = SITE_ORIGIN + '/';
+  }
   let html = await assetResp.text();
   // 支援導線スイッチ: SUPPORT_ENABLED="false" のときだけ非表示（既定は表示）
   const supportOn = env.SUPPORT_ENABLED !== 'false';
@@ -1386,10 +1517,22 @@ async function htmlResponse(assetResp, env, url, path) {
     const ld = JSON.stringify(meta.jsonLd).replace(/</g, '\\u003c');
     html = html.replace('</head>', '<script type="application/ld+json">' + ld + '</script>\n</head>');
   }
+  if (meta.feed) {
+    // カテゴリページでは autodiscovery をカテゴリ別フィードに向ける
+    html = html.replace(
+      /<link rel="alternate" type="application\/rss\+xml"[^>]*>/,
+      '<link rel="alternate" type="application/rss+xml" title="' + escAttr(meta.feed.title) +
+        '" href="' + escAttr(meta.feed.href) + '">'
+    );
+  }
+  const relLinks =
+    (meta.prevUrl ? '<link rel="prev" href="' + escAttr(meta.prevUrl) + '">\n' : '') +
+    (meta.nextUrl ? '<link rel="next" href="' + escAttr(meta.nextUrl) + '">\n' : '');
+  if (relLinks) html = html.replace('</head>', relLinks + '</head>');
 
   headers.delete('Content-Length');
   headers.set('Content-Type', 'text/html; charset=utf-8');
-  return new Response(html, { status: assetResp.status, headers });
+  return new Response(html, { status: statusOverride || assetResp.status, headers });
 }
 
 // ============================================================

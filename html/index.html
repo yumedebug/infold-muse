@@ -648,6 +648,13 @@ html[data-support="0"] p:has(> [data-support-place]) { display: none !important;
 .source-box .src-name { font-weight: 700; color: var(--text); font-size: 14.5px; }
 .source-box .src-link { margin-left: auto; }
 .related { margin-top: 54px; }
+.prev-next { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; margin-top: 54px; }
+.prev-next a { display: block; padding: 16px 18px; border: 1px solid var(--border); border-radius: var(--radius); background: var(--card); color: var(--text); text-decoration: none; }
+.prev-next a:hover { border-color: var(--primary); }
+.prev-next .pn-label { display: block; font-size: 12px; font-weight: 700; letter-spacing: .08em; color: var(--muted); margin-bottom: 6px; }
+.prev-next .pn-title { display: block; font-size: 15px; font-weight: 700; line-height: 1.55; }
+.prev-next .pn-next { text-align: right; grid-column: 2; }
+@media (max-width: 640px) { .prev-next { grid-template-columns: 1fr; } .prev-next .pn-next { grid-column: auto; } }
 
 /* ============ article share ============ */
 .share-bar {
@@ -3653,6 +3660,8 @@ const I18N = {
     'article.automated': '自動生成',
     'article.featured': 'おすすめ',
     'article.related': '関連記事',
+    'article.prev': '前の記事',
+    'article.next': '次の記事',
     'article.toc': '目次',
     'article.noRelated': '関連記事はありません',
     'article.readOriginal': '元記事を読む',
@@ -4031,6 +4040,8 @@ const I18N = {
     'article.automated': 'Auto-generated',
     'article.featured': 'Featured',
     'article.related': 'Related articles',
+    'article.prev': 'Previous article',
+    'article.next': 'Next article',
     'article.toc': 'Contents',
     'article.noRelated': 'No related articles',
     'article.readOriginal': 'Read the original article',
@@ -5316,6 +5327,9 @@ function chipRow() {
 async function renderArticleList(app, query, category, source) {
   state.articleList = { category, source: source || null, page: 1, loading: false, total: 0, end: false };
   await loadCategories();
+  if (category && state.categories.length && !state.categories.some((c) => c.slug === category)) {
+    return renderNotFound(app);
+  }
   const title = source ? 'ITFIS' : (category ? categoryName(category) : t('articles.title'));
   setDocMeta(title + ' | INFOLD', t('meta.homeDesc'), '', source ? '/itfis' : (category ? '/category/' + encodeURIComponent(category) : '/articles'));
   app.innerHTML = `
@@ -5441,6 +5455,11 @@ async function renderArticleDetail(app, id) {
           <a class="btn btn-ghost btn-sm" data-nav="${state.reader ? '/points' : '/account'}">${esc(t(state.reader ? 'points.title' : 'account.signIn'))}</a>
         </div>
       </article>
+      ${(res.prev || res.next) ? `
+      <nav class="prev-next" aria-label="Prev / Next">
+        ${res.prev ? '<a class="pn-prev" rel="prev" data-nav="/article/' + res.prev.id + '"><span class="pn-label">' + icon('arrow-left', 13) + ' ' + esc(t('article.prev')) + '</span><span class="pn-title">' + esc(res.prev.title) + '</span></a>' : ''}
+        ${res.next ? '<a class="pn-next" rel="next" data-nav="/article/' + res.next.id + '"><span class="pn-label">' + esc(t('article.next')) + ' ' + icon('arrow-right', 13) + '</span><span class="pn-title">' + esc(res.next.title) + '</span></a>' : ''}
+      </nav>` : ''}
       ${res.related && res.related.length ? `
       <section class="related">
         <div class="section-head">
