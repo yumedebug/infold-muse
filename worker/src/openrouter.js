@@ -490,9 +490,48 @@ async function listScheduledCandidates(env, limit = 6) {
      LIMIT ?`
   ).bind(clampInt(limit * 4, 1, 100, 24)).all();
   // Keep only technology stories; non-tech items are never auto-published.
-  return (rows.results || [])
-    .filter((n) => isTechnologyTopic(`${n.title || ''} ${n.description || ''} ${n.source_name || ''}`))
-    .slice(0, clampInt(limit, 1, 100, 6));
+  const tech = (rows.results || [])
+    .filter((n) => isTechnologyTopic(`${n.title || ''} ${n.description || ''} ${n.source_name || ''}`));
+
+  // Same-day dedup + diversity for the 3x/day schedule: drop candidates
+  // whose title is near-identical to a recent article, and deprioritize
+  // sources already used today so the three slots do not all come from
+  // the same outlet.
+  const recent = await env.DB.prepare(
+    `SELECT title, source_name, published_at FROM articles
+     WHERE status = 'published' AND published_at IS NOT NULL
+     ORDER BY published_at DESC LIMIT 30`
+  ).all().then((r) => r.results || []).catch(() => []);
+  const todayStr = jstDateStr();
+  const todaySources = new Set(
+    recent
+      .filter((a) => jstDateStr(new Date(new Date(a.published_at).toLocaleString('en-US', { timeZone: 'Asia/Tokyo' }))) === todayStr)
+      .map((a) => String(a.source_name || '').toUpperCase())
+      .filter(Boolean)
+  );
+  const bigrams = (t) => {
+    const x = String(t || '').toLowerCase().replace(/[^\p{L}\p{N}]/gu, '');
+    const set = new Set();
+    for (let i = 0; i + 1 < x.length; i++) set.add(x.slice(i, i + 2));
+    return set;
+  };
+  const similar = (a, b) => {
+    const A = bigrams(a); const B = bigrams(b);
+    if (!A.size || !B.size) return false;
+    let hit = 0;
+    for (const g of A) if (B.has(g)) hit++;
+    return hit / Math.min(A.size, B.size) >= 0.55;
+  };
+  const scored = tech
+    .filter((n) => !recent.some((a) => similar(n.title, a.title)))
+    .map((n, i) => ({
+      n,
+      score: i + (todaySources.has(String(n.source_name || '').toUpperCase()) ? 100 : 0),
+    }))
+    .sort((a, b) => a.score - b.score)
+    .map((x) => x.n);
+  // If dedup removed everything, fall back to the plain tech list.
+  return (scored.length ? scored : tech).slice(0, clampInt(limit, 1, 100, 6));
 }
 
 async function getNewsItem(env, id) {
@@ -692,6 +731,25 @@ function validateGeneratedArticle(parsed, item) {
   if (blocks.length < 3) throw makeError('invalid_output', 'Generated content has too few blocks', 502);
   if (!blocks.some((b) => b.type === 'paragraph')) {
     throw makeError('invalid_output', 'Generated content has no paragraphs', 502);
+  }
+
+  // Pre-publish quality gate: reject thin / off-language output so the
+  // scheduled pipeline moves on to the next candidate instead of
+  // publishing it. Thresholds sit below the prompt targets
+  // (headings 2-4, body 800-1800 chars) to avoid false rejects.
+  const headings = blocks.filter((b) => b.type === 'heading');
+  const paragraphs = blocks.filter((b) => b.type === 'paragraph');
+  const bodyText = paragraphs.map((b) => b.text).join('');
+  if (headings.length < 2) throw makeError('invalid_output', 'Quality gate: fewer than 2 headings', 502);
+  if (paragraphs.length < 3) throw makeError('invalid_output', 'Quality gate: fewer than 3 paragraphs', 502);
+  if (bodyText.length < 500) throw makeError('invalid_output', `Quality gate: body too short (${bodyText.length} chars)`, 502);
+  const letters = bodyText.replace(/[^\p{L}]/gu, '');
+  const japanese = (bodyText.match(/[\u3040-\u30ff\u3400-\u9fff]/g) || []).length;
+  if (letters.length && japanese / letters.length < 0.5) {
+    throw makeError('invalid_output', 'Quality gate: Japanese ratio too low', 502);
+  }
+  if (!/^https?:\/\//i.test(String(item.source_url || ''))) {
+    throw makeError('invalid_output', 'Quality gate: missing source URL', 502);
   }
 
   const category = normalizeCategory(parsed.category);

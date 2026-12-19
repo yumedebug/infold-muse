@@ -106,7 +106,7 @@ export async function handleScheduled(env) {
     return runPipeline(env, key, 1);
   }
 
-  if (row.status === 'success' || row.status === 'failed') {
+  if (row.status === 'success' || row.status === 'failed' || row.status === 'skipped') {
     return { ok: false, reason: `already ${row.status} for ${slot}:00 slot` };
   }
 
@@ -151,7 +151,7 @@ export async function runAutomationNow(env) {
       }
       return { ok: false, code: 'in_progress', error: null };
     }
-    if (row && row.status === 'failed') continue;
+    if (row && (row.status === 'failed' || row.status === 'skipped')) continue;
 
     const res = await env.DB.prepare(
       `INSERT OR IGNORE INTO automation_state
@@ -176,13 +176,14 @@ async function runPipeline(env, today, attemptCount) {
     // paid models, or another provider.
     const result = await generateDailyArticle(env);
     if (result && result.skipped) {
-      // Free-plan Neurons exhausted: skip this run quietly and let the
-      // existing retry window try again on a later tick.
-      const retryAt = new Date(Date.now() + RETRY_INTERVAL_MINUTES * 60000).toISOString();
+      // Free-plan Neurons exhausted: finalize this slot as skipped instead
+      // of retrying every tick (the quota resets daily, retrying only
+      // burns ticks). The reason stays in the admin log via error.
       await env.DB.prepare(
-        `UPDATE automation_state SET status = 'retrying', error = NULL,
-           next_retry_at = ?, updated_at = ? WHERE date = ?`
-      ).bind(retryAt, nowISO(), today).run();
+        `UPDATE automation_state SET status = 'skipped',
+           error = 'ai_quota_exceeded: Workers AI無料枠枯渇のためこの枠はスキップ',
+           next_retry_at = NULL, updated_at = ? WHERE date = ?`
+      ).bind(nowISO(), today).run();
       return { ok: false, code: result.reason || 'ai_skipped', skipped: true };
     }
     const articleId = result.articleId;

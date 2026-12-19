@@ -3845,6 +3845,7 @@ const I18N = {
     'admin.status.success': '成功',
     'admin.status.retrying': '再試行中',
     'admin.status.failed': '失敗',
+    'admin.status.skipped': 'スキップ',
     'toast.saved': '保存しました',
     'toast.deleted': '削除しました',
     'toast.created': '作成しました',
@@ -4225,6 +4226,7 @@ const I18N = {
     'admin.status.success': 'Success',
     'admin.status.retrying': 'Retrying',
     'admin.status.failed': 'Failed',
+    'admin.status.skipped': 'Skipped',
     'toast.saved': 'Saved',
     'toast.deleted': 'Deleted',
     'toast.created': 'Created',
@@ -4796,7 +4798,7 @@ function confirmDialog(opts) {
   });
 }
 function statusChip(status) {
-  const keys = { pending: 'admin.status.pending', running: 'admin.status.running', success: 'admin.status.success', retrying: 'admin.status.retrying', failed: 'admin.status.failed' };
+  const keys = { pending: 'admin.status.pending', running: 'admin.status.running', success: 'admin.status.success', retrying: 'admin.status.retrying', failed: 'admin.status.failed', skipped: 'admin.status.skipped' };
   return '<span class="status-chip status-' + esc(status) + '"><span class="sdot"></span>' + esc(t(keys[status] || 'admin.status.pending')) + '</span>';
 }
 
