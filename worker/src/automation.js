@@ -6,17 +6,21 @@
 //
 // Cron runs hourly (0 * * * *) - the tightest Free-plan interval. ITFIS
 // articles are imported on every tick; the state machine in automation_state
-// decides whether the daily Gemini attempt is due:
-//   - 08:00 JST (first attempt) or later -> start
-//   - failure -> status 'retrying', next_retry_at = now + 30 min
-//   - success -> status 'success' (never runs again that day)
-//   - too many failures -> status 'failed' (stops for the day)
+// decides whether an auto-post slot is due. Slots are 08:00 / 12:00 / 20:00
+// JST (3 posts/day), one automation_state row per slot keyed
+// 'YYYY-MM-DD#HH'. Legacy rows keyed by plain date count as the 08:00 slot.
+//   - slot time reached -> start that slot
+//   - failure -> status 'retrying', retried on later hourly ticks until
+//     the next slot takes over
+//   - success -> status 'success' (that slot never runs again)
+//   - too many failures -> status 'failed' (that slot stops)
 // ============================================================
 
 import { jstNow, jstDateStr, jstDateTime, nowISO } from './util.js';
 import { generateDailyArticle } from './openrouter.js';
 
-const CRON_START_MINUTES = 8 * 60; // 08:00 Asia/Tokyo
+const AUTO_POST_SLOTS = [8, 12, 20]; // JST hours, 3 posts/day
+const slotKey = (date, hour) => `${date}#${String(hour).padStart(2, '0')}`;
 const RETRY_INTERVAL_MINUTES = 30;
 const MAX_ATTEMPTS = 6;
 const GEMINI_MODEL = 'gemini-flash-latest';
@@ -69,7 +73,7 @@ const SLUG_TO_NAME = {
 
 export async function handleScheduled(env) {
   // ITFIS full-text import: streams itfis.net articles via RSS (no AI).
-  // Runs on every scheduled tick, independent of the daily Gemini pipeline.
+  // Runs on every scheduled tick, independent of the auto-post pipeline.
   await importItfis(env);
 
   const now = jstNow();
@@ -78,23 +82,32 @@ export async function handleScheduled(env) {
   const enabled = (await getSetting(env, 'automation_enabled')) !== '0';
   if (!enabled) return { ok: false, reason: 'automation disabled' };
 
-  const row = await env.DB.prepare('SELECT * FROM automation_state WHERE date = ?').bind(today).first();
   const nowMin = now.getHours() * 60 + now.getMinutes();
+  // Current slot: the latest slot whose time has been reached today.
+  // Earlier missed slots are not backfilled; the current slot owns the tick.
+  const slot = [...AUTO_POST_SLOTS].reverse().find((h) => nowMin >= h * 60);
+  if (slot === undefined) return { ok: false, reason: 'before 08:00' };
+  const key = slotKey(today, slot);
 
-  // No state for today yet -> start the pipeline at/after 08:00 JST
+  let row = await env.DB.prepare('SELECT * FROM automation_state WHERE date = ?').bind(key).first();
+  if (!row && slot === AUTO_POST_SLOTS[0]) {
+    // Legacy single-post rows are keyed by plain date; they are the 08:00 slot.
+    row = await env.DB.prepare('SELECT * FROM automation_state WHERE date = ?').bind(today).first();
+    if (row) return { ok: false, reason: `already ${row.status} for 08:00 slot` };
+  }
+
   if (!row) {
-    if (nowMin < CRON_START_MINUTES) return { ok: false, reason: 'before 08:00' };
     const res = await env.DB.prepare(
       `INSERT OR IGNORE INTO automation_state
          (date, status, last_attempt_at, next_retry_at, attempt_count, created_at, updated_at)
        VALUES (?, 'running', ?, ?, 1, ?, ?)`
-    ).bind(today, nowISO(), new Date(Date.now() + RETRY_INTERVAL_MINUTES * 60000).toISOString(), nowISO(), nowISO()).run();
+    ).bind(key, nowISO(), new Date(Date.now() + RETRY_INTERVAL_MINUTES * 60000).toISOString(), nowISO(), nowISO()).run();
     if (res.meta.changes === 0) return { ok: false, reason: 'already claimed' };
-    return runPipeline(env, today, 1);
+    return runPipeline(env, key, 1);
   }
 
   if (row.status === 'success' || row.status === 'failed') {
-    return { ok: false, reason: `already ${row.status} today` };
+    return { ok: false, reason: `already ${row.status} for ${slot}:00 slot` };
   }
 
   // Retry path: claim only when the last attempt is older than the retry window
@@ -104,45 +117,52 @@ export async function handleScheduled(env) {
       `UPDATE automation_state
        SET status = 'running', last_attempt_at = ?, attempt_count = attempt_count + 1, updated_at = ?
        WHERE date = ? AND status = 'retrying' AND datetime(last_attempt_at) <= datetime(?)`
-    ).bind(nowISO(), nowISO(), today, cutoff).run();
+    ).bind(nowISO(), nowISO(), key, cutoff).run();
     if (claim.meta.changes === 0) return { ok: false, reason: 'not claimable yet' };
-    return runPipeline(env, today, row.attempt_count + 1);
+    return runPipeline(env, key, row.attempt_count + 1);
   }
 
   return { ok: false, reason: `unknown status: ${row.status}` };
 }
 
-/** Manual run from the admin settings page (still limited to 1/day) */
+/** Manual run from the admin settings page: runs the next unposted slot today */
 export async function runAutomationNow(env) {
   const today = jstDateStr();
-  const row = await env.DB.prepare('SELECT * FROM automation_state WHERE date = ?').bind(today).first();
 
-  if (row && row.status === 'success') {
-    return { ok: false, code: 'already_done', error: null };
-  }
-  if (row && (row.status === 'running' || row.status === 'retrying')) {
-    if (row.status === 'retrying') {
-      const claim = await env.DB.prepare(
-        `UPDATE automation_state
-         SET status = 'running', last_attempt_at = ?, attempt_count = attempt_count + 1, updated_at = ?
-         WHERE date = ? AND status = 'retrying'`
-      ).bind(nowISO(), nowISO(), today).run();
-      if (claim.meta.changes === 1) {
-        return runPipeline(env, today, row.attempt_count + 1);
-      }
+  for (const slot of AUTO_POST_SLOTS) {
+    const key = slotKey(today, slot);
+    let row = await env.DB.prepare('SELECT * FROM automation_state WHERE date = ?').bind(key).first();
+    if (!row && slot === AUTO_POST_SLOTS[0]) {
+      row = await env.DB.prepare('SELECT * FROM automation_state WHERE date = ?').bind(today).first();
+      if (row && row.status === 'success') continue;
+      if (row) return { ok: false, code: 'in_progress', error: null };
     }
-    return { ok: false, code: 'in_progress', error: null };
+    if (row && row.status === 'success') continue;
+    if (row && (row.status === 'running' || row.status === 'retrying')) {
+      if (row.status === 'retrying') {
+        const claim = await env.DB.prepare(
+          `UPDATE automation_state
+           SET status = 'running', last_attempt_at = ?, attempt_count = attempt_count + 1, updated_at = ?
+           WHERE date = ? AND status = 'retrying'`
+        ).bind(nowISO(), nowISO(), key).run();
+        if (claim.meta.changes === 1) {
+          return runPipeline(env, key, row.attempt_count + 1);
+        }
+      }
+      return { ok: false, code: 'in_progress', error: null };
+    }
+    if (row && row.status === 'failed') continue;
+
+    const res = await env.DB.prepare(
+      `INSERT OR IGNORE INTO automation_state
+         (date, status, last_attempt_at, next_retry_at, attempt_count, created_at, updated_at)
+       VALUES (?, 'running', ?, ?, 1, ?, ?)`
+    ).bind(key, nowISO(), new Date(Date.now() + RETRY_INTERVAL_MINUTES * 60000).toISOString(), nowISO(), nowISO()).run();
+    if (res.meta.changes === 0) continue;
+    return runPipeline(env, key, 1);
   }
 
-  const res = await env.DB.prepare(
-    `INSERT OR IGNORE INTO automation_state
-       (date, status, last_attempt_at, next_retry_at, attempt_count, created_at, updated_at)
-     VALUES (?, 'running', ?, ?, 1, ?, ?)`
-  ).bind(today, nowISO(), new Date(Date.now() + RETRY_INTERVAL_MINUTES * 60000).toISOString(), nowISO(), nowISO()).run();
-  if (res.meta.changes === 0) {
-    return { ok: false, code: 'already_done', error: null };
-  }
-  return runPipeline(env, today, 1);
+  return { ok: false, code: 'already_done', error: null };
 }
 
 // ------------------------------------------------------------
@@ -817,21 +837,32 @@ function buildThumbSvg(title, category, sourceName) {
 
 export async function getAutomationStatus(env) {
   const today = jstDateStr();
-  const state = await env.DB.prepare('SELECT * FROM automation_state WHERE date = ?').bind(today).first();
+  const slots = [];
+  for (const hour of AUTO_POST_SLOTS) {
+    let row = await env.DB.prepare('SELECT * FROM automation_state WHERE date = ?')
+      .bind(slotKey(today, hour)).first();
+    if (!row && hour === AUTO_POST_SLOTS[0]) {
+      row = await env.DB.prepare('SELECT * FROM automation_state WHERE date = ?').bind(today).first();
+    }
+    slots.push({ hour, time: `${String(hour).padStart(2, '0')}:00`, state: row || null });
+  }
+  // Latest slot that has any state, for the existing admin UI summary.
+  const latest = [...slots].reverse().find((s) => s.state);
   const enabled = (await getSetting(env, 'automation_enabled')) !== '0';
   return {
     enabled,
     settings: {
-      time: '08:00',
+      time: AUTO_POST_SLOTS.map((h) => `${String(h).padStart(2, '0')}:00`).join(' / '),
       timezone: 'Asia/Tokyo',
-      dailyCount: 1,
+      dailyCount: AUTO_POST_SLOTS.length,
       cron: '0 * * * *',
       model: getModel(env),
     },
-    today: state || null,
+    slots,
+    today: latest ? latest.state : null,
     todayDate: today,
     history: await env.DB.prepare(
-      'SELECT date, status, article_id, error, attempt_count, updated_at FROM automation_state ORDER BY date DESC LIMIT 7'
+      'SELECT date, status, article_id, error, attempt_count, updated_at FROM automation_state ORDER BY date DESC LIMIT 21'
     ).all().then((r) => r.results || []).catch(() => []),
   };
 }

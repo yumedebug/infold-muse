@@ -3839,7 +3839,7 @@ const I18N = {
     'admin.settings.runNow': '今すぐ実行',
     'admin.settings.runningNow': '実行中…',
     'admin.settings.noState': '今日はまだ実行されていません',
-    'admin.settings.note': 'Cronは1時間ごと（0 * * * *）に実行され、毎回ITFIS記事を取り込みます。日次の自動投稿（08:00）は状態管理により1日1回だけ実行されます。FreeプランのCron最短間隔は1時間のため、これが最大頻度です（10分間隔は有料プランが必要）。',
+    'admin.settings.note': 'Cronは1時間ごと（0 * * * *）に実行され、毎回ITFIS記事を取り込みます。自動投稿は08:00 / 12:00 / 20:00（JST）の1日3回で、各枠は状態管理により1回だけ実行されます。投稿時はWeb PushとAndroid通知が購読者へ送信されます。FreeプランのCron最短間隔は1時間のため、これが最大頻度です（10分間隔は有料プランが必要）。',
     'admin.status.pending': '未実行',
     'admin.status.running': '実行中',
     'admin.status.success': '成功',
@@ -3859,7 +3859,7 @@ const I18N = {
     'err.invalidCredentials': 'メールアドレスまたはパスワードが正しくありません',
     'err.titleRequired': 'タイトルは必須です',
     'err.unknown': 'エラーが発生しました（{msg}）',
-    'automation.alreadyDone': '今日はすでに自動投稿済みです',
+    'automation.alreadyDone': '今日の枠はすべて自動投稿済みです',
     'automation.inProgress': '自動投稿が実行中です',
     'automation.runSuccess': '自動投稿を実行しました',
     'automation.runFailed': '自動投稿に失敗しました',
@@ -4219,7 +4219,7 @@ const I18N = {
     'admin.settings.runNow': 'Run now',
     'admin.settings.runningNow': 'Running…',
     'admin.settings.noState': 'Not run yet today',
-    'admin.settings.note': 'Cron runs hourly (0 * * * *) and imports ITFIS articles on every tick; the daily 08:00 auto-posting still runs at most once per day. Hourly is the tightest interval on the Free plan (10-minute schedules require a Paid plan).',
+    'admin.settings.note': 'Cron runs hourly (0 * * * *) and imports ITFIS articles on every tick; auto-posting runs 3 times a day at 08:00 / 12:00 / 20:00 JST, each slot at most once. Subscribers get a Web Push / Android notification on each post. Hourly is the tightest interval on the Free plan (10-minute schedules require a Paid plan).',
     'admin.status.pending': 'Not run',
     'admin.status.running': 'Running',
     'admin.status.success': 'Success',
@@ -7155,8 +7155,10 @@ async function renderAdminSettings(app) {
         $('#run-now-hint').title = String(today.error);
         $('#run-now-hint').style.color = 'var(--danger)';
       }
-      if (today.status === 'success') {
+      if (Array.isArray(data.slots) && data.slots.length && data.slots.every((sl) => sl.state && sl.state.status === 'success')) {
         $('#run-now-hint').textContent = t('automation.alreadyDone');
+      } else if (Array.isArray(data.slots)) {
+        $('#run-now-hint').textContent = data.slots.map((sl) => sl.time + ' ' + (sl.state ? sl.state.status : 'pending')).join(' / ');
       }
       if (!data.enabled && today.status === 'retrying') {
         $('#run-now-hint').textContent = '自動投稿はOFFです。表示は前回の再試行状態が残っています。';
