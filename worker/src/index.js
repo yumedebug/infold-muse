@@ -782,7 +782,8 @@ async function listArticles(env, url) {
   // Newest first across every source: ITFIS imports are streamed hourly, so
   // they must be able to take the top of "Latest News" (and the home hero).
   const rows = await env.DB.prepare(
-    `SELECT id, title, description, thumbnail, category, featured, source_url, source_name, published_at, is_automated
+    `SELECT id, title, description, thumbnail, category, featured, source_url, source_name, published_at, is_automated,
+            LENGTH(COALESCE(content, '')) AS content_length
      FROM articles WHERE ${whereSql}
      ORDER BY published_at DESC, featured DESC, id DESC
      LIMIT ? OFFSET ?`
@@ -801,7 +802,8 @@ async function getArticle(env, path) {
   if (!row) return json({ error: 'not_found' }, 404);
 
   const relatedRows = (await env.DB.prepare(
-    `SELECT id, title, description, thumbnail, category, published_at
+    `SELECT id, title, description, thumbnail, category, published_at,
+            LENGTH(COALESCE(content, '')) AS content_length
      FROM articles WHERE status = 'published' AND category = ? AND id != ?
      ORDER BY published_at DESC, id DESC LIMIT 3`
   ).bind(row.category, id).all()).results || [];
@@ -809,7 +811,8 @@ async function getArticle(env, path) {
   if (relatedRows.length < 3) {
     const seen = new Set([id, ...relatedRows.map((r) => r.id)]);
     const fill = (await env.DB.prepare(
-      `SELECT id, title, description, thumbnail, category, published_at
+      `SELECT id, title, description, thumbnail, category, published_at,
+              LENGTH(COALESCE(content, '')) AS content_length
        FROM articles WHERE status = 'published' AND id != ?
        ORDER BY published_at DESC, id DESC LIMIT 10`
     ).bind(id).all()).results || [];
@@ -856,7 +859,8 @@ async function searchArticles(env, url) {
   // LIKE のワイルドカードを無効化して文字どおり検索する
   const like = `%${q.replace(/[\\%_]/g, '\\$&')}%`;
   const rows = await env.DB.prepare(
-    `SELECT id, title, description, thumbnail, category, featured, source_name, published_at
+    `SELECT id, title, description, thumbnail, category, featured, source_name, published_at,
+            LENGTH(COALESCE(content, '')) AS content_length
      FROM articles WHERE status = 'published'
        AND (title LIKE ? ESCAPE '\\' OR description LIKE ? ESCAPE '\\'
          OR content LIKE ? ESCAPE '\\' OR category LIKE ? ESCAPE '\\')
@@ -1384,6 +1388,32 @@ async function buildCardMeta(env, url, path) {
       };
       if (published) jsonLd.datePublished = published;
       if (modified) jsonLd.dateModified = modified;
+      // article:* meta と BreadcrumbList 用にカテゴリ名を引く（失敗しても致命的ではない）
+      let section = '';
+      try {
+        const catRow = await env.DB.prepare(
+          'SELECT name FROM categories WHERE slug = ?'
+        ).bind(article.category || '').first();
+        if (catRow && catRow.name) section = textOr(catRow.name, '', 60);
+      } catch (_) { /* section は無くてもよい */ }
+      const breadcrumbItems = [
+        { '@type': 'ListItem', position: 1, name: SITE_NAME, item: origin + '/' },
+      ];
+      if (section && article.category) {
+        breadcrumbItems.push({
+          '@type': 'ListItem', position: 2, name: section,
+          item: origin + '/category/' + encodeURIComponent(article.category),
+        });
+      }
+      breadcrumbItems.push({
+        '@type': 'ListItem', position: breadcrumbItems.length + 1,
+        name: textOr(article.title, DEFAULT_TITLE, 200), item: canonical,
+      });
+      const breadcrumbLd = {
+        '@context': 'https://schema.org',
+        '@type': 'BreadcrumbList',
+        itemListElement: breadcrumbItems,
+      };
       let prevUrl = null;
       let nextUrl = null;
       try {
@@ -1413,6 +1443,8 @@ async function buildCardMeta(env, url, path) {
         canonical,
         imageIsBrand: !ownImage,
         jsonLd,
+        breadcrumbLd,
+        articleMeta: { published, modified, section },
       };
     }
     return meta;
@@ -1513,8 +1545,21 @@ async function htmlResponse(assetResp, env, url, path, statusOverride) {
   html = setMetaTag(html, 'name', 'description', meta.desc);
   html = html.replace(/<link rel="canonical" href="[^"]*">/, '<link rel="canonical" href="' + escAttr(meta.canonical) + '">');
   html = html.replace(/<title>[\s\S]*?<\/title>/, '<title>' + escAttr(meta.title) + '</title>');
+  if (meta.articleMeta) {
+    if (meta.articleMeta.published) html = setMetaTag(html, 'property', 'article:published_time', meta.articleMeta.published);
+    if (meta.articleMeta.modified) html = setMetaTag(html, 'property', 'article:modified_time', meta.articleMeta.modified);
+    if (meta.articleMeta.section) html = setMetaTag(html, 'property', 'article:section', meta.articleMeta.section);
+  } else {
+    html = removeMetaTag(html, 'property', 'article:published_time');
+    html = removeMetaTag(html, 'property', 'article:modified_time');
+    html = removeMetaTag(html, 'property', 'article:section');
+  }
   if (meta.jsonLd) {
     const ld = JSON.stringify(meta.jsonLd).replace(/</g, '\\u003c');
+    html = html.replace('</head>', '<script type="application/ld+json">' + ld + '</script>\n</head>');
+  }
+  if (meta.breadcrumbLd) {
+    const ld = JSON.stringify(meta.breadcrumbLd).replace(/</g, '\\u003c');
     html = html.replace('</head>', '<script type="application/ld+json">' + ld + '</script>\n</head>');
   }
   if (meta.feed) {
