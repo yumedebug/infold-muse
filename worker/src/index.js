@@ -11,7 +11,7 @@
 
 import { json, clampInt, nowISO, readBodyJson, slugify, isSecureRequest } from './util.js';
 import { OG_IMAGES } from './og-images.js';
-import { OGP_PNG_B64, FAVICON_ICO_B64 } from './brand-images.js';
+import { OGP_PNG_B64, FAVICON_ICO_B64, ICON_PNG_B64 } from './brand-images.js';
 import {
   verifyPassword,
   createSession,
@@ -320,6 +320,17 @@ async function handleFetch(request, env, ctx) {
       return stripBody(new Response(base64Bytes(isOgp ? OGP_PNG_B64 : FAVICON_ICO_B64), {
         headers: {
           'Content-Type': isOgp ? 'image/png' : 'image/x-icon',
+          'Cache-Control': 'public, max-age=86400',
+        },
+      }));
+    }
+
+    // PNG icons: Worker-served brand-green versions override the stale
+    // repo binaries under html/icons/ (see brand-images.js).
+    if (readOnly && ICON_PNG_B64[path]) {
+      return stripBody(new Response(base64Bytes(ICON_PNG_B64[path]), {
+        headers: {
+          'Content-Type': 'image/png',
           'Cache-Control': 'public, max-age=86400',
         },
       }));
