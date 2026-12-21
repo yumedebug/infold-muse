@@ -10,6 +10,7 @@
 <link rel="icon" type="image/svg+xml" href="/favicon.svg?v=3">
 <link rel="apple-touch-icon" href="/icons/apple-touch-icon.png?v=3">
 <link rel="alternate" type="application/rss+xml" title="INFOLD RSS" href="/rss.xml">
+<link rel="alternate" type="application/feed+json" title="INFOLD JSON Feed" href="/feed.json">
 <!-- PWA: インストール / Trusted Web Activity (TWA) で使用 -->
 <link rel="manifest" href="/manifest.json">
 <!-- iOS: ホーム画面追加時にスタンドアロン起動させる -->
@@ -63,9 +64,9 @@ html[data-theme="light"] {
   --card-hover: #F8F9F6;
   --text: #17191B;
   --muted: #666B70;
-  --faint: #8A9089;
+  --faint: #6B7268;
   --border: #E1E4DF;
-  --primary: #6EAA35;
+  --primary: #4F7D24;
   --primary-2: #4F7D24;
   --primary-soft: rgba(110, 170, 53, .12);
   --on-primary: #FFFFFF;
@@ -1771,8 +1772,8 @@ html[data-theme="dark"] {
 }
 html[data-theme="light"] {
   --bg: #FFFFFF; --bg-soft: #F4F5F2; --card: #FFFFFF; --card-hover: #FAFBF8;
-  --text: #17191B; --muted: #666B70; --faint: #8A9089; --border: #E1E4DF;
-  --primary: #6EAA35; --primary-2: #4F7D24; --on-primary: #FFFFFF;
+  --text: #17191B; --muted: #666B70; --faint: #6B7268; --border: #E1E4DF;
+  --primary: #4F7D24; --primary-2: #4F7D24; --on-primary: #FFFFFF;
   --primary-soft: rgba(110, 170, 53, .12);
   --header-bg: #FFFFFF; --footer-bg: #101114; --footer-text: #A5A8AE;
   --shadow: none; --shadow-lg: 0 28px 70px rgba(23, 25, 27, .16); --glow: none;
@@ -2034,7 +2035,7 @@ section { margin: 0; }
 
 /* ---------- forms ---------- */
 .search-input, .input, textarea.input, select.input { border: 1px solid var(--border); background: var(--card); color: var(--text); padding: 11px 14px; font-size: 14px; box-shadow: none; }
-.search-input:focus, .input:focus { outline: none; border-color: var(--primary); box-shadow: none; background: var(--card); }
+.search-input:focus, .input:focus { outline: 2px solid var(--primary); outline-offset: 1px; border-color: var(--primary); box-shadow: none; background: var(--card); }
 .field { display: block; margin-bottom: 16px; color: var(--muted); font-size: 10.5px; font-weight: 800; letter-spacing: .1em; text-transform: uppercase; }
 .field .input, .field input, .field textarea, .field select { display: block; width: 100%; margin-top: 6px; color: var(--text); font-size: 14px; font-weight: 400; letter-spacing: 0; text-transform: none; }
 .field .req { color: var(--danger); }
@@ -4451,11 +4452,11 @@ function renderHeader() {
         <span class="ui-icon ui-icon-bell" aria-hidden="true"></span>
       </a>
       <div class="lang-switch" role="group" aria-label="${esc(t('common.language'))}">
-        <button data-action="set-lang-ja" class="${state.lang === 'ja' ? 'active' : ''}">日本語</button>
+        <button data-action="set-lang-ja" aria-pressed="${state.lang === 'ja'}" class="${state.lang === 'ja' ? 'active' : ''}">日本語</button>
         <span class="sep">|</span>
-        <button data-action="set-lang-en" class="${state.lang === 'en' ? 'active' : ''}">English</button>
+        <button data-action="set-lang-en" aria-pressed="${state.lang === 'en'}" class="${state.lang === 'en' ? 'active' : ''}">English</button>
       </div>
-      <button class="ui-icon-btn" id="theme-btn" data-action="toggle-theme"></button>
+      <button class="ui-icon-btn" id="theme-btn" data-action="toggle-theme" aria-label="${esc(t(state.theme === 'dark' ? 'common.switchToLight' : 'common.switchToDark'))}"></button>
       <a class="ui-icon-btn" data-nav="${state.reader ? '/points' : '/account'}" aria-label="${esc(t(state.reader ? 'nav.points' : 'nav.account'))}" title="${esc(t(state.reader ? 'nav.points' : 'nav.account'))}">
         ${state.reader
           ? '<span class="ui-icon ui-icon-points" aria-hidden="true"></span>'
@@ -4490,9 +4491,9 @@ function renderHeader() {
     <div id="mobile-cat" class="mm-cats"></div>
     <div class="mm-section">
       <div class="lang-switch" role="group">
-        <button data-action="set-lang-ja" class="${state.lang === 'ja' ? 'active' : ''}">日本語</button>
+        <button data-action="set-lang-ja" aria-pressed="${state.lang === 'ja'}" class="${state.lang === 'ja' ? 'active' : ''}">日本語</button>
         <span class="sep">|</span>
-        <button data-action="set-lang-en" class="${state.lang === 'en' ? 'active' : ''}">English</button>
+        <button data-action="set-lang-en" aria-pressed="${state.lang === 'en'}" class="${state.lang === 'en' ? 'active' : ''}">English</button>
       </div>
       <button class="btn btn-ghost btn-sm" data-action="toggle-theme" aria-label="${esc(t(state.theme === 'dark' ? 'common.switchToLight' : 'common.switchToDark'))}">${icon(state.theme === 'dark' ? 'sun' : 'moon', 15)}</button>
       <a class="btn btn-ghost btn-sm" data-nav="${state.reader ? '/points' : '/account'}">${esc(t(state.reader ? 'nav.points' : 'nav.account'))}</a>
@@ -4709,7 +4710,7 @@ function articleCard(a, opts) {
   return `
   <a class="article-card" data-nav="/article/${a.id}">
     <div class="thumb">
-      ${img ? '<img loading="lazy" decoding="async" width="640" height="360" src="' + esc(img) + '" alt="' + esc(a.title) + '" onerror="this.classList.add(\'img-fail\')">' : ''}
+      ${img ? '<img loading="lazy" decoding="async" width="640" height="360" src="' + esc(img) + '" alt="" onerror="this.classList.add(\'img-fail\')">' : ''}
       ${bookmarkBtn(a)}
     </div>
     <div class="card-body">
@@ -4731,7 +4732,7 @@ function articleRow(a) {
   return `
   <a class="feed-item" data-nav="/article/${a.id}">
     <div class="thumb">
-      ${img ? '<img loading="lazy" decoding="async" width="640" height="360" src="' + esc(img) + '" alt="' + esc(a.title) + '" onerror="this.classList.add(\'img-fail\')">' : ''}
+      ${img ? '<img loading="lazy" decoding="async" width="640" height="360" src="' + esc(img) + '" alt="" onerror="this.classList.add(\'img-fail\')">' : ''}
     </div>
     <div class="feed-body">
       <h3>${esc(a.title)}</h3>
@@ -5231,7 +5232,7 @@ async function renderHome(app) {
       <section class="home-hero">
         <div class="container">
           <a class="hero-feature" data-nav="/article/${hero.id}">
-            <img src="${esc(heroImg)}" alt="${esc(hero.title)}" fetchpriority="high" decoding="async" width="1600" height="900" onerror="__infoldImgFail(this)">
+            <img src="${esc(heroImg)}" alt="" fetchpriority="high" decoding="async" width="1600" height="900" onerror="__infoldImgFail(this)">
             <div class="hero-shade"></div>
             <div class="hero-feature-body">
               <div class="hero-feature-kicker">
@@ -5351,8 +5352,8 @@ async function renderArticleList(app, query, category, source) {
       <h1 class="page-title">${esc(title)}</h1>
       <p class="page-sub">${esc(category ? t('meta.homeDesc') : t('articles.searchHint'))}</p>
       <div class="filter-pills">
-        <button class="filter-pill ${!category ? 'active' : ''}" data-nav="/articles">${esc(t('articles.filterAll'))}</button>
-        ${state.categories.map((c) => '<button class="filter-pill ' + (category === c.slug ? 'active' : '') + '" data-nav="/category/' + esc(c.slug) + '">' + esc(categoryName(c.slug)) + '</button>').join('')}
+        <button class="filter-pill ${!category ? 'active' : ''}" aria-pressed="${!category}" data-nav="/articles">${esc(t('articles.filterAll'))}</button>
+        ${state.categories.map((c) => '<button class="filter-pill ' + (category === c.slug ? 'active' : '') + '" aria-pressed="' + (category === c.slug) + '" data-nav="/category/' + esc(c.slug) + '">' + esc(categoryName(c.slug)) + '</button>').join('')}
       </div>
     </header>
     <div id="list-grid" class="smart-feed"><div class="grid auto-grid">${skeletonCards(6)}</div></div>

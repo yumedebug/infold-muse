@@ -101,6 +101,7 @@ const ROBOTS_TXT = [
   'Disallow: /admin',
   'Disallow: /api/',
   `Sitemap: ${SITE_ORIGIN}/sitemap.xml`,
+  `Sitemap: ${SITE_ORIGIN}/news-sitemap.xml`,
   '',
 ].join('\n');
 
@@ -112,7 +113,11 @@ async function sitemapResponse(env) {
                       WHERE status = 'published'), datetime('now')) AS lastmod,
             -1 AS kind
      UNION ALL
-     SELECT '/category/' || slug AS path, created_at AS lastmod, 0 AS kind FROM categories
+     SELECT '/category/' || c.slug AS path,
+            COALESCE((SELECT MAX(COALESCE(a.updated_at, a.published_at)) FROM articles a
+                      WHERE a.status = 'published' AND a.category = c.slug),
+                     c.created_at) AS lastmod,
+            0 AS kind FROM categories c
      UNION ALL
      SELECT '/article/' || id AS path, COALESCE(updated_at, published_at) AS lastmod, 1 AS kind
        FROM articles WHERE status = 'published'
@@ -196,6 +201,86 @@ async function rssResponse(env, categorySlug) {
     status: 200,
     headers: {
       'Content-Type': 'application/rss+xml; charset=utf-8',
+      'Cache-Control': 'public, max-age=3600',
+    },
+  });
+}
+
+/** Google News sitemap: articles published in the last 2 days only. */
+async function newsSitemapResponse(env) {
+  const res = await env.DB.prepare(
+    `SELECT id, title, published_at FROM articles
+      WHERE status = 'published'
+        AND published_at IS NOT NULL
+        AND datetime(published_at) >= datetime('now', '-2 days')
+      ORDER BY published_at DESC, id DESC LIMIT 1000`
+  ).all();
+  const entries = (res.results || []).map((a) => {
+    const loc = xmlEscape(`${SITE_ORIGIN}/article/${a.id}`);
+    const date = new Date(a.published_at).toISOString();
+    return `<url><loc>${loc}</loc><news:news>` +
+      `<news:publication><news:name>INFOLD</news:name><news:language>ja</news:language></news:publication>` +
+      `<news:publication_date>${xmlEscape(date)}</news:publication_date>` +
+      `<news:title>${xmlEscape(a.title || '')}</news:title>` +
+      `</news:news></url>`;
+  }).join('');
+  const body = `<?xml version="1.0" encoding="UTF-8"?>\n` +
+    `<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9" ` +
+    `xmlns:news="http://www.google.com/schemas/sitemap-news/0.9">${entries}</urlset>`;
+  return new Response(body, {
+    status: 200,
+    headers: {
+      'Content-Type': 'application/xml; charset=utf-8',
+      'Cache-Control': 'public, max-age=900',
+    },
+  });
+}
+
+function plainText(value) {
+  return String(value == null ? '' : value)
+    .replace(/<[^>]*>/g, ' ')
+    .replace(/[ \t]+/g, ' ')
+    .replace(/\n{3,}/g, '\n\n')
+    .trim();
+}
+
+/** Latest published articles as a JSON Feed 1.1 document. */
+async function jsonFeedResponse(env) {
+  const res = await env.DB.prepare(
+    `SELECT id, title, description, content, thumbnail, category, published_at, updated_at
+       FROM articles WHERE status = 'published'
+      ORDER BY published_at DESC, id DESC LIMIT 50`
+  ).all();
+  const items = (res.results || []).map((a) => {
+    const url = `${SITE_ORIGIN}/article/${a.id}`;
+    const item = {
+      id: url,
+      url,
+      title: a.title || '',
+      summary: textExcerpt(a.description || a.content),
+      content_text: plainText(a.content) || textExcerpt(a.description),
+      date_published: new Date(a.published_at || a.updated_at || Date.now()).toISOString(),
+    };
+    if (a.updated_at) item.date_modified = new Date(a.updated_at).toISOString();
+    if (a.thumbnail && /^https?:\/\//.test(a.thumbnail)) item.image = a.thumbnail;
+    if (a.category) item.tags = [a.category];
+    return item;
+  });
+  const feed = {
+    version: 'https://jsonfeed.org/version/1.1',
+    title: 'INFOLD',
+    home_page_url: `${SITE_ORIGIN}/`,
+    feed_url: `${SITE_ORIGIN}/feed.json`,
+    description: 'IT・AI・テクノロジーの最新ニュースをお届けするINFOLDのJSON Feedです。',
+    language: 'ja',
+    icon: `${SITE_ORIGIN}/icons/icon-512.png`,
+    favicon: `${SITE_ORIGIN}/favicon.svg`,
+    items,
+  };
+  return new Response(JSON.stringify(feed), {
+    status: 200,
+    headers: {
+      'Content-Type': 'application/feed+json; charset=utf-8',
       'Cache-Control': 'public, max-age=3600',
     },
   });
@@ -443,6 +528,8 @@ async function handleFetch(request, env, ctx) {
       }));
     }
     if (seoRead && path === '/sitemap.xml') return headSafe(await sitemapResponse(env));
+    if (seoRead && path === '/news-sitemap.xml') return headSafe(await newsSitemapResponse(env));
+    if (seoRead && path === '/feed.json') return headSafe(await jsonFeedResponse(env));
     if (seoRead && path === '/feed') {
       return headSafe(Response.redirect(`${SITE_ORIGIN}/rss.xml`, 301));
     }
