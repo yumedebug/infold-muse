@@ -488,7 +488,7 @@ async function listScheduledCandidates(env, limit = 6) {
      ORDER BY (n.source_url LIKE 'https://news.google.com/%') ASC,
               COALESCE(n.published_at, n.created_at) DESC, n.id DESC
      LIMIT ?`
-  ).bind(clampInt(limit * 4, 1, 100, 24)).all();
+  ).bind(clampInt(limit * 8, 1, 100, 48)).all();
   // Keep only technology stories; non-tech items are never auto-published.
   const tech = (rows.results || [])
     .filter((n) => isTechnologyTopic(`${n.title || ''} ${n.description || ''} ${n.source_name || ''}`));
@@ -522,11 +522,24 @@ async function listScheduledCandidates(env, limit = 6) {
     for (const g of A) if (B.has(g)) hit++;
     return hit / Math.min(A.size, B.size) >= 0.55;
   };
+  // Official OpenAI announcements publish only a few times a week, so in a
+  // pure newest-first ranking they are always buried under GIGAZINE/GIZMODO
+  // volume and never reach the candidate slice. Give fresh (<= 4 days)
+  // OpenAI items a moderate boost so they surface occasionally; stale
+  // backlog items get no boost, and the same-day source penalty below
+  // still prevents multiple OpenAI posts in one day.
+  const nowMs = Date.now();
+  const openAiBoost = (n) => {
+    if (String(n.source_name || '').toUpperCase() !== 'OPENAI') return 0;
+    const t = new Date(n.published_at || n.created_at || 0).getTime();
+    if (!t || nowMs - t > 4 * 24 * 60 * 60 * 1000) return 0;
+    return 15;
+  };
   const scored = tech
     .filter((n) => !recent.some((a) => similar(n.title, a.title)))
     .map((n, i) => ({
       n,
-      score: i + (todaySources.has(String(n.source_name || '').toUpperCase()) ? 100 : 0),
+      score: i - openAiBoost(n) + (todaySources.has(String(n.source_name || '').toUpperCase()) ? 100 : 0),
     }))
     .sort((a, b) => a.score - b.score)
     .map((x) => x.n);
