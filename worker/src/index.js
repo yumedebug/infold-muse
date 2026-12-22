@@ -87,12 +87,49 @@ function xmlEscape(value) {
     .replace(/'/g, '&apos;');
 }
 
-function textExcerpt(value) {
+// Strip Markdown markers + replacement chars for plain-text feed output.
+// Article bodies are stored as Markdown (## headings); feeds must not leak
+// the markers, and mojibake (U+FFFD) from older generations is dropped.
+function stripMarkdown(value) {
   return String(value == null ? '' : value)
+    .replace(/\uFFFD/g, '')
     .replace(/<[^>]*>/g, ' ')
+    .replace(/!\[([^\]]*)\]\([^)]*\)/g, '$1')
+    .replace(/\[([^\]]+)\]\([^)]*\)/g, '$1')
+    .replace(/^\s{0,3}#{1,6}\s+/gm, '')
+    .replace(/^\s*>\s?/gm, '')
+    .replace(/^\s*[-*+]\s+/gm, '')
+    .replace(/^\s*\d+[.)]\s+/gm, '')
+    .replace(/\*\*([^*]+)\*\*/g, '$1')
+    .replace(/__([^_]+)__/g, '$1')
+    .replace(/\*([^*\n]+)\*/g, '$1')
+    .replace(/`([^`]+)`/g, '$1')
+    .replace(/^\s*-{3,}\s*$/gm, '');
+}
+
+function textExcerpt(value) {
+  return stripMarkdown(value)
     .replace(/\s+/g, ' ')
     .trim()
     .slice(0, 240);
+}
+
+// Minimal, safe Markdown -> HTML for JSON Feed content_html.
+function markdownToHtml(value) {
+  const esc = (t) => t.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+  const inline = (t) => esc(t.replace(/\uFFFD/g, ''))
+    .replace(/\*\*([^*]+)\*\*/g, '<strong>$1</strong>')
+    .replace(/`([^`]+)`/g, '<code>$1</code>');
+  return String(value == null ? '' : value)
+    .split(/\n{2,}/)
+    .map((block) => block.trim())
+    .filter(Boolean)
+    .map((block) => {
+      const h = /^#{1,6}\s+(.*)$/.exec(block);
+      if (h) return '<h2>' + inline(h[1].trim()) + '</h2>';
+      return '<p>' + inline(block.replace(/\n/g, ' ')) + '</p>';
+    })
+    .join('\n');
 }
 
 const ROBOTS_TXT = [
@@ -237,8 +274,7 @@ async function newsSitemapResponse(env) {
 }
 
 function plainText(value) {
-  return String(value == null ? '' : value)
-    .replace(/<[^>]*>/g, ' ')
+  return stripMarkdown(value)
     .replace(/[ \t]+/g, ' ')
     .replace(/\n{3,}/g, '\n\n')
     .trim();
@@ -256,9 +292,10 @@ async function jsonFeedResponse(env) {
     const item = {
       id: url,
       url,
-      title: a.title || '',
+      title: stripMarkdown(a.title || '').trim(),
       summary: textExcerpt(a.description || a.content),
       content_text: plainText(a.content) || textExcerpt(a.description),
+      content_html: markdownToHtml(a.content || a.description || ''),
       date_published: new Date(a.published_at || a.updated_at || Date.now()).toISOString(),
     };
     if (a.updated_at) item.date_modified = new Date(a.updated_at).toISOString();
@@ -281,6 +318,53 @@ async function jsonFeedResponse(env) {
     status: 200,
     headers: {
       'Content-Type': 'application/feed+json; charset=utf-8',
+      'Cache-Control': 'public, max-age=3600',
+    },
+  });
+}
+
+/** llms.txt: site guide for AI search/reference tools.
+ *  Mirrors robots.txt policy: reference/search use only, no AI training. */
+async function llmsTxtResponse(env) {
+  const [cats, latest] = await Promise.all([
+    env.DB.prepare('SELECT name, slug FROM categories ORDER BY id').all().catch(() => ({ results: [] })),
+    env.DB.prepare(
+      `SELECT id, title FROM articles WHERE status = 'published'
+        ORDER BY published_at DESC, id DESC LIMIT 20`
+    ).all().catch(() => ({ results: [] })),
+  ]);
+  const lines = [
+    '# INFOLD',
+    '',
+    '> IT・AI・テクノロジーの最新ニュースをお届けする日本のテクノロジーニュースサイト。',
+    '',
+    '利用条件: 本サイトのコンテンツは検索・参照用途（reference）のみ利用できます。',
+    'AIモデルの学習・ファインチューニング（ai-train）への利用は禁止です。',
+    'This content may be used for search and reference only. AI training use is not permitted.',
+    '',
+    '## フィード',
+    '',
+    `- [RSS](${SITE_ORIGIN}/rss.xml): 最新記事のRSSフィード`,
+    `- [JSON Feed](${SITE_ORIGIN}/feed.json): 最新記事のJSON Feed`,
+    `- [サイトマップ](${SITE_ORIGIN}/sitemap.xml)`,
+    `- [ニュースサイトマップ](${SITE_ORIGIN}/news-sitemap.xml)`,
+    '',
+    '## カテゴリ',
+    '',
+  ];
+  for (const c of cats.results || []) {
+    lines.push(`- [${c.name}](${SITE_ORIGIN}/category/${encodeURIComponent(c.slug)}): ` +
+      `RSS ${SITE_ORIGIN}/category/${encodeURIComponent(c.slug)}/rss.xml`);
+  }
+  lines.push('', '## 最新記事', '');
+  for (const a of latest.results || []) {
+    lines.push(`- [${stripMarkdown(a.title || '').trim()}](${SITE_ORIGIN}/article/${a.id})`);
+  }
+  lines.push('');
+  return new Response(lines.join('\n'), {
+    status: 200,
+    headers: {
+      'Content-Type': 'text/plain; charset=utf-8',
       'Cache-Control': 'public, max-age=3600',
     },
   });
@@ -530,6 +614,7 @@ async function handleFetch(request, env, ctx) {
     if (seoRead && path === '/sitemap.xml') return headSafe(await sitemapResponse(env));
     if (seoRead && path === '/news-sitemap.xml') return headSafe(await newsSitemapResponse(env));
     if (seoRead && path === '/feed.json') return headSafe(await jsonFeedResponse(env));
+    if (seoRead && path === '/llms.txt') return headSafe(await llmsTxtResponse(env));
     if (seoRead && path === '/feed') {
       return headSafe(Response.redirect(`${SITE_ORIGIN}/rss.xml`, 301));
     }
@@ -1667,6 +1752,14 @@ async function htmlResponse(assetResp, env, url, path, statusOverride) {
       '<link rel="alternate" type="application/rss+xml" title="' + escAttr(meta.feed.title) +
         '" href="' + escAttr(meta.feed.href) + '">'
     );
+  }
+  if (!/rel="alternate" type="application\/rss\+xml"/.test(html)) {
+    html = html.replace('</head>',
+      '<link rel="alternate" type="application/rss+xml" title="INFOLD RSS" href="' + SITE_ORIGIN + '/rss.xml">\n</head>');
+  }
+  if (!/rel="alternate" type="application\/feed\+json"/.test(html)) {
+    html = html.replace('</head>',
+      '<link rel="alternate" type="application/feed+json" title="INFOLD JSON Feed" href="' + SITE_ORIGIN + '/feed.json">\n</head>');
   }
   const relLinks =
     (meta.prevUrl ? '<link rel="prev" href="' + escAttr(meta.prevUrl) + '">\n' : '') +

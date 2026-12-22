@@ -761,6 +761,9 @@ function validateGeneratedArticle(parsed, item) {
   if (letters.length && japanese / letters.length < 0.5) {
     throw makeError('invalid_output', 'Quality gate: Japanese ratio too low', 502);
   }
+  if (/\uFFFD/.test(title + lead + bodyText)) {
+    throw makeError('invalid_output', 'Quality gate: replacement character (mojibake) in generated text', 502);
+  }
   if (!/^https?:\/\//i.test(String(item.source_url || ''))) {
     throw makeError('invalid_output', 'Quality gate: missing source URL', 502);
   }

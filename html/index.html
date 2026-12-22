@@ -3483,9 +3483,19 @@ function thumbSrc(t) {
 }
 /* 画像URLが壊れている（記事ページURL等）場合は INFOLD 画像へ差し替える。
    それも読めない場合だけ非表示にして、壊れた画像アイコンを出さない。 */
-function __infoldImgFail(el) {
+const CATEGORY_OG_SLUGS = ['it', 'ai', 'windows', 'android', 'apple', 'web', 'programming', 'other'];
+function __infoldImgFail(el, category) {
   if (!el) return;
   const src = el.getAttribute('src') || '';
+  // 1st failure: category gradient placeholder (/og/<slug>.png).
+  // 2nd failure: site card image. 3rd: hide so no broken icon shows.
+  const catImg = CATEGORY_OG_SLUGS.includes(category) ? '/og/' + category + '.png' : null;
+  if (catImg && src !== catImg && src !== SITE_CARD_IMAGE) {
+    el.classList.add('img-fallback');
+    el.src = catImg;
+    el.onerror = () => __infoldImgFail(el, null);
+    return;
+  }
   if (src === SITE_CARD_IMAGE) { el.classList.add('img-fail'); el.onerror = null; return; }
   el.classList.add('img-fallback');
   el.src = SITE_CARD_IMAGE;
@@ -4400,7 +4410,7 @@ async function fillRailNews(currentId) {
     '<div class="rail-news-head">' + esc(t('nav.latestNews')) + '</div>' +
     items.map((x) =>
       '<a class="rail-news-item" data-nav="/article/' + x.id + '">' +
-      '<img src="' + esc(thumbSrc(x.thumbnail)) + '" alt="" loading="lazy" decoding="async" width="160" height="90" onerror="this.classList.add(\'img-fail\')">' +
+      '<img src="' + esc(thumbSrc(x.thumbnail)) + '" alt="" loading="lazy" decoding="async" width="160" height="90" onerror="__infoldImgFail(this,\'' + esc(x.category || 'other') + '\')">' +
       '<span class="rail-news-body">' +
       '<span class="rail-news-cat">' + esc(categoryName(x.category)) + '</span>' +
       '<span class="rail-news-title">' + esc(x.title) + '</span>' +
@@ -4710,7 +4720,7 @@ function articleCard(a, opts) {
   return `
   <a class="article-card" data-nav="/article/${a.id}">
     <div class="thumb">
-      ${img ? '<img loading="lazy" decoding="async" width="640" height="360" src="' + esc(img) + '" alt="" onerror="this.classList.add(\'img-fail\')">' : ''}
+      ${img ? '<img loading="lazy" decoding="async" width="640" height="360" src="' + esc(img) + '" alt="" onerror="__infoldImgFail(this,\'' + esc(a.category || 'other') + '\')">' : ''}
       ${bookmarkBtn(a)}
     </div>
     <div class="card-body">
@@ -4732,7 +4742,7 @@ function articleRow(a) {
   return `
   <a class="feed-item" data-nav="/article/${a.id}">
     <div class="thumb">
-      ${img ? '<img loading="lazy" decoding="async" width="640" height="360" src="' + esc(img) + '" alt="" onerror="this.classList.add(\'img-fail\')">' : ''}
+      ${img ? '<img loading="lazy" decoding="async" width="640" height="360" src="' + esc(img) + '" alt="" onerror="__infoldImgFail(this,\'' + esc(a.category || 'other') + '\')">' : ''}
     </div>
     <div class="feed-body">
       <h3>${esc(a.title)}</h3>
@@ -5410,7 +5420,7 @@ async function renderArticleDetail(app, id) {
     app.innerHTML = `
     <div class="container article-page page-enter">
       <article>
-        <div class="article-hero">${img ? '<img src="' + esc(img) + '" alt="' + esc(a.title) + '" fetchpriority="high" decoding="async" width="1680" height="720" onerror="this.classList.add(\'img-fail\')">' : ''}</div>
+        <div class="article-hero">${img ? '<img src="' + esc(img) + '" alt="' + esc(a.title) + '" fetchpriority="high" decoding="async" width="1680" height="720" onerror="__infoldImgFail(this,\'' + esc(a.category || 'other') + '\')">' : ''}</div>
         <header class="article-head">
           <a class="back-link" data-nav="/articles">${icon('arrow-left', 14)} ${esc(t('article.backToList'))}</a>
           <div class="badges">
@@ -6551,7 +6561,7 @@ async function loadAdminArticles() {
       '<th></th><th>' + esc(t('admin.articlesTable.title')) + '</th><th>' + esc(t('admin.articlesTable.category')) + '</th><th>' + esc(t('admin.articlesTable.status')) + '</th><th>' + esc(t('admin.articlesTable.updated')) + '</th><th style="text-align:right">' + esc(t('admin.articlesTable.actions')) + '</th>' +
       '</tr></thead><tbody>' + articles.map((a) => `
       <tr>
-        <td><div class="td-thumb">${thumbSrc(a.thumbnail) ? '<img loading="lazy" decoding="async" width="160" height="90" src="' + esc(thumbSrc(a.thumbnail)) + '" alt="" onerror="this.classList.add(\'img-fail\')">' : ''}</div></td>
+        <td><div class="td-thumb">${thumbSrc(a.thumbnail) ? '<img loading="lazy" decoding="async" width="160" height="90" src="' + esc(thumbSrc(a.thumbnail)) + '" alt="" onerror="__infoldImgFail(this,\'' + esc(a.category || 'other') + '\')">' : ''}</div></td>
         <td class="td-title">${a.featured ? icon('star', 13) + ' ' : ''}${esc(a.title)}</td>
         <td>${esc(categoryName(a.category))}</td>
         <td>${a.status === 'published' ? '<span class="status-chip status-published"><span class="sdot"></span>' + esc(t('admin.status.published')) + '</span>' : '<span class="status-chip status-draft"><span class="sdot"></span>' + esc(t('admin.status.draft')) + '</span>'}</td>
