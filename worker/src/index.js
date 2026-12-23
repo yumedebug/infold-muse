@@ -370,6 +370,91 @@ async function llmsTxtResponse(env) {
   });
 }
 
+/** OpenSearch description: browser address-bar search for /search?q= */
+function openSearchResponse() {
+  const body = `<?xml version="1.0" encoding="UTF-8"?>\n` +
+    `<OpenSearchDescription xmlns="http://a9.com/-/spec/opensearch/1.1/">` +
+    `<ShortName>INFOLD</ShortName>` +
+    `<Description>INFOLDの記事を検索</Description>` +
+    `<InputEncoding>UTF-8</InputEncoding>` +
+    `<Image width="192" height="192" type="image/png">${SITE_ORIGIN}/icons/icon-192.png</Image>` +
+    `<Url type="text/html" template="${SITE_ORIGIN}/search?q={searchTerms}"/>` +
+    `</OpenSearchDescription>`;
+  return new Response(body, {
+    status: 200,
+    headers: {
+      'Content-Type': 'application/opensearchdescription+xml; charset=utf-8',
+      'Cache-Control': 'public, max-age=86400',
+    },
+  });
+}
+
+/** Health check for external monitoring. No personal/admin data. */
+async function healthzResponse(env) {
+  let dbOk = false;
+  let latestArticleAt = null;
+  let lastAutoPostAt = null;
+  try {
+    const row = await env.DB.prepare(
+      `SELECT (SELECT MAX(published_at) FROM articles WHERE status = 'published') AS latest,
+              (SELECT MAX(updated_at) FROM automation_state WHERE status = 'success') AS auto`
+    ).first();
+    dbOk = true;
+    const iso = (v) => {
+      if (!v) return null;
+      const d = new Date(v);
+      return Number.isNaN(d.getTime()) ? null : d.toISOString();
+    };
+    latestArticleAt = iso(row && row.latest);
+    lastAutoPostAt = iso(row && row.auto);
+  } catch (_) { /* dbOk stays false -> 503 */ }
+  return new Response(JSON.stringify({
+    status: dbOk ? 'ok' : 'degraded',
+    db: dbOk,
+    latest_article_at: latestArticleAt,
+    last_auto_post_at: lastAutoPostAt,
+    time: new Date().toISOString(),
+  }), {
+    status: dbOk ? 200 : 503,
+    headers: {
+      'Content-Type': 'application/json; charset=utf-8',
+      'Cache-Control': 'no-store',
+    },
+  });
+}
+
+/** CSP violation report sink (Report-Only observation). Auth-free,
+ *  body capped and truncated; stored in an auto-created table
+ *  (same pattern as support_clicks), pruned to recent rows. */
+async function cspReportResponse(request, env) {
+  const MAX = 8192;
+  let text = '';
+  try {
+    const buf = await request.arrayBuffer();
+    text = new TextDecoder().decode(buf.slice(0, MAX));
+  } catch (_) { /* empty report still acknowledged */ }
+  console.log('CSP report:', text.slice(0, 2000));
+  if (env.DB && text) {
+    try {
+      await env.DB.prepare(
+        `CREATE TABLE IF NOT EXISTS csp_reports (
+           id INTEGER PRIMARY KEY AUTOINCREMENT, body TEXT NOT NULL, created_at TEXT NOT NULL
+         )`
+      ).run();
+      await env.DB.prepare(
+        'INSERT INTO csp_reports (body, created_at) VALUES (?, ?)'
+      ).bind(text, new Date().toISOString()).run();
+      await env.DB.prepare(
+        `DELETE FROM csp_reports WHERE id NOT IN
+           (SELECT id FROM csp_reports ORDER BY id DESC LIMIT 500)`
+      ).run();
+    } catch (err) {
+      console.error('CSP report store failed:', err);
+    }
+  }
+  return new Response(null, { status: 204, headers: { 'Cache-Control': 'no-store' } });
+}
+
 const SECURITY_HEADERS = {
   'Strict-Transport-Security': 'max-age=31536000; includeSubDomains',
   'X-Content-Type-Options': 'nosniff',
@@ -378,10 +463,40 @@ const SECURITY_HEADERS = {
   'Permissions-Policy': 'camera=(), microphone=(), geolocation=()',
 };
 
+// CSP is Report-Only for now: observe violations (Meax ads, inline
+// script/style, arbitrary article thumbnail hosts) without breaking
+// display/ads/notifications. Tighten later from /csp-report data.
+const CSP_REPORT_ONLY = [
+  "default-src 'self'",
+  "script-src 'self' 'unsafe-inline' https://ar-cdn.net https://maa-sdk.dstk.jp",
+  "style-src 'self' 'unsafe-inline'",
+  "img-src 'self' data: blob: https:",
+  "font-src 'self' data:",
+  "connect-src 'self' https://ar-cdn.net https://*.dstk.jp",
+  "frame-src https:",
+  "media-src 'self' data: blob: https:",
+  "worker-src 'self' blob:",
+  "manifest-src 'self'",
+  "frame-ancestors 'self'",
+  "object-src 'none'",
+  "base-uri 'self'",
+  "form-action 'self'",
+  'report-uri /csp-report',
+  'report-to csp-endpoint',
+].join('; ');
+
 function withSecurityHeaders(resp) {
   const headers = new Headers(resp.headers);
   for (const [k, v] of Object.entries(SECURITY_HEADERS)) {
     if (!headers.has(k)) headers.set(k, v);
+  }
+  if ((headers.get('content-type') || '').includes('text/html')) {
+    if (!headers.has('Content-Security-Policy-Report-Only')) {
+      headers.set('Content-Security-Policy-Report-Only', CSP_REPORT_ONLY);
+    }
+    if (!headers.has('Reporting-Endpoints')) {
+      headers.set('Reporting-Endpoints', 'csp-endpoint="/csp-report"');
+    }
   }
   return new Response(resp.body, {
     status: resp.status,
@@ -615,6 +730,9 @@ async function handleFetch(request, env, ctx) {
     if (seoRead && path === '/news-sitemap.xml') return headSafe(await newsSitemapResponse(env));
     if (seoRead && path === '/feed.json') return headSafe(await jsonFeedResponse(env));
     if (seoRead && path === '/llms.txt') return headSafe(await llmsTxtResponse(env));
+    if (seoRead && path === '/opensearch.xml') return headSafe(openSearchResponse());
+    if (seoRead && path === '/healthz') return headSafe(await healthzResponse(env));
+    if (method === 'POST' && path === '/csp-report') return cspReportResponse(request, env);
     if (seoRead && path === '/feed') {
       return headSafe(Response.redirect(`${SITE_ORIGIN}/rss.xml`, 301));
     }
@@ -1760,6 +1878,28 @@ async function htmlResponse(assetResp, env, url, path, statusOverride) {
   if (!/rel="alternate" type="application\/feed\+json"/.test(html)) {
     html = html.replace('</head>',
       '<link rel="alternate" type="application/feed+json" title="INFOLD JSON Feed" href="' + SITE_ORIGIN + '/feed.json">\n</head>');
+  }
+  if (!/rel="search" type="application\/opensearchdescription\+xml"/.test(html)) {
+    html = html.replace('</head>',
+      '<link rel="search" type="application/opensearchdescription+xml" title="INFOLD" href="/opensearch.xml">\n</head>');
+  }
+  if (path === '/' || path === '') {
+    const websiteLd = {
+      '@context': 'https://schema.org',
+      '@type': 'WebSite',
+      name: SITE_NAME,
+      url: SITE_ORIGIN + '/',
+      potentialAction: {
+        '@type': 'SearchAction',
+        target: {
+          '@type': 'EntryPoint',
+          urlTemplate: SITE_ORIGIN + '/search?q={search_term_string}',
+        },
+        'query-input': 'required name=search_term_string',
+      },
+    };
+    const ld = JSON.stringify(websiteLd).replace(/</g, '\\u003c');
+    html = html.replace('</head>', '<script type="application/ld+json">' + ld + '</script>\n</head>');
   }
   const relLinks =
     (meta.prevUrl ? '<link rel="prev" href="' + escAttr(meta.prevUrl) + '">\n' : '') +
