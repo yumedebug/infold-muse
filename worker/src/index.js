@@ -389,6 +389,25 @@ function openSearchResponse() {
   });
 }
 
+/** security.txt (RFC 9116): vulnerability report contact.
+ *  Contact reuses the already-public address from the tokushoho page. */
+function securityTxtResponse() {
+  const body = [
+    'Contact: mailto:altman@muse.ai',
+    'Expires: 2027-12-24T00:00:00.000Z',
+    'Preferred-Languages: ja, en',
+    `Canonical: ${SITE_ORIGIN}/.well-known/security.txt`,
+    '',
+  ].join('\n');
+  return new Response(body, {
+    status: 200,
+    headers: {
+      'Content-Type': 'text/plain; charset=utf-8',
+      'Cache-Control': 'public, max-age=86400',
+    },
+  });
+}
+
 /** Health check for external monitoring. No personal/admin data. */
 async function healthzResponse(env) {
   let dbOk = false;
@@ -732,6 +751,7 @@ async function handleFetch(request, env, ctx) {
     if (seoRead && path === '/llms.txt') return headSafe(await llmsTxtResponse(env));
     if (seoRead && path === '/opensearch.xml') return headSafe(openSearchResponse());
     if (seoRead && path === '/healthz') return headSafe(await healthzResponse(env));
+    if (seoRead && path === '/.well-known/security.txt') return headSafe(securityTxtResponse());
     if (method === 'POST' && path === '/csp-report') return cspReportResponse(request, env);
     if (seoRead && path === '/feed') {
       return headSafe(Response.redirect(`${SITE_ORIGIN}/rss.xml`, 301));
@@ -1844,6 +1864,13 @@ async function htmlResponse(assetResp, env, url, path, statusOverride) {
   html = setMetaTag(html, 'name', 'twitter:image', meta.image);
   html = setMetaTag(html, 'name', 'twitter:url', meta.canonical);
   html = setMetaTag(html, 'name', 'description', meta.desc);
+  // Admin and search-result pages must not be indexed. Everywhere else
+  // (top, articles, categories) carries no robots meta at all.
+  if (path === '/admin' || path.startsWith('/admin/') || path === '/search') {
+    html = setMetaTag(html, 'name', 'robots', 'noindex, nofollow');
+  } else {
+    html = removeMetaTag(html, 'name', 'robots');
+  }
   html = html.replace(/<link rel="canonical" href="[^"]*">/, '<link rel="canonical" href="' + escAttr(meta.canonical) + '">');
   html = html.replace(/<title>[\s\S]*?<\/title>/, '<title>' + escAttr(meta.title) + '</title>');
   if (meta.articleMeta) {

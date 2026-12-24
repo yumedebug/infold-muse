@@ -3290,6 +3290,27 @@ html.has-custom-cursor select { cursor: auto !important; }
   .feed-item .thumb { width: 92px; }
   .feed-item h3 { font-size: 14px; }
 }
+
+/* Print: article body only, white background, black text. */
+@media print {
+  .site-header, .site-footer, .offline-banner, .skip-link,
+  .article-rail, .share-bar, .prev-next, .related,
+  .ad-meax-slot, .ad-in-article, .ad-meax, .support-banner,
+  .support-banner-wrap, .support-note, .points-note,
+  .cursor-arrow, .modal-root, .toast-root, .ticker-wrap,
+  .bottom-nav, .toc, .article-toc { display: none !important; }
+  html, body { background: #fff !important; color: #000 !important; }
+  .container { max-width: none !important; width: 100% !important; padding: 0 !important; }
+  .article-body { display: block !important; margin-top: 0 !important; }
+  .article-main, .article-main .prose { max-width: none !important; width: 100% !important; }
+  .prose, .prose p, .prose li, .prose td, .prose th,
+  h1, h2, h3, h4, .article-title { color: #000 !important; background: transparent !important; }
+  a { color: #000 !important; text-decoration: underline !important; }
+  h1, h2, h3 { break-after: avoid; page-break-after: avoid; }
+  p, li, blockquote, pre, table, img { break-inside: avoid; page-break-inside: avoid; }
+  img { max-width: 100% !important; }
+  .source-box { border: 1px solid #999 !important; background: #fff !important; color: #000 !important; }
+}
 </style>
 </head>
 <body>
