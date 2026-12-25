@@ -70,6 +70,10 @@ import {
   listGenerations,
   generateFromNewsItem,
 } from './openrouter.js';
+import {
+  checkSourceAlive, recordCorrection, listCorrections,
+  saveFollows, scoreTopic, topicChange,
+} from './features.js';
 
 const MAX_UPLOAD_BYTES = 5 * 1024 * 1024; // 5 MB
 const ALLOWED_UPLOAD_TYPES = ['image/png', 'image/jpeg', 'image/jpg', 'image/webp', 'image/gif'];
@@ -703,6 +707,14 @@ async function handleFetch(request, env, ctx) {
       }
       // ---- Web Push subscriptions (browser / iOS home-screen PWA) ----
       if (method === 'GET' && path === '/api/push/public-key') return getWebPushPublicKey(env);
+      if (method === 'POST' && path === '/api/push/follows') {
+        if (!csrfOk(request, env, url)) return json({ error: 'csrf_rejected' }, 403);
+        const body = await readBodyJson(request);
+        const endpoint = String(body?.endpoint || '').trim();
+        if (!endpoint || endpoint.length > 2048) return json({ error: 'invalid_endpoint' }, 400);
+        const follows = await saveFollows(env, 'web', endpoint, body);
+        return json({ ok: true, follows });
+      }
       if (method === 'POST' && (path === '/api/push/subscribe' || path === '/api/push/unsubscribe')) {
         if (!csrfOk(request, env, url)) return json({ error: 'csrf_rejected' }, 403);
         return path === '/api/push/subscribe'
@@ -1160,7 +1172,38 @@ async function getArticle(env, path) {
       ORDER BY COALESCE(published_at, created_at, '') ASC, id ASC LIMIT 1`
   ).bind(stamp, stamp, id).first().catch(() => null);
 
-  return json({ article: row, related: relatedRows, prev: prev || null, next: next || null });
+  // 同じ話題の過去記事（タイトル/概要の語の重なりで束ねる。同カテゴリだけでは束ねない）
+  let topic = { articles: [], change: '' };
+  try {
+    const pool = (await env.DB.prepare(
+      `SELECT id, title, description, thumbnail, category, published_at, created_at, source_name
+       FROM articles WHERE status = 'published' AND id != ?
+       ORDER BY published_at DESC, id DESC LIMIT 200`
+    ).bind(id).all()).results || [];
+    const scored = pool
+      .map((r) => ({ ...r, ...scoreTopic(row, r) }))
+      .filter((r) => r.score >= 5 && r.shared.length >= 2)
+      .sort((a, b) => b.score - a.score)
+      .slice(0, 5)
+      .sort((a, b) => String(a.published_at || a.created_at).localeCompare(String(b.published_at || b.created_at)));
+    const previous = [...scored].reverse().find(
+      (r) => String(r.published_at || r.created_at || '') < String(row.published_at || row.created_at || '')
+    );
+    topic = {
+      articles: scored.map(({ score, shared, ...r }) => r),
+      change: previous ? topicChange(row, previous) : '',
+    };
+  } catch { /* topic bundle is best-effort */ }
+
+  const corrections = await listCorrections(env, id);
+  return json({
+    article: { ...row, generated_at: row.is_automated ? row.created_at : null },
+    related: relatedRows,
+    prev: prev || null,
+    next: next || null,
+    topic,
+    corrections,
+  });
 }
 
 async function listCategories(env) {
@@ -1305,6 +1348,11 @@ async function adminCreateArticle(env, request) {
   const data = validateArticleInput(body);
   if (data.error) return json({ error: data.error }, 400);
 
+  let held = null;
+  if (data.status === 'published' && data.sourceUrl) {
+    const check = await checkSourceAlive(data.sourceUrl);
+    if (!check.ok) { held = check.reason; data.status = 'draft'; }
+  }
   const publishedAt = data.publishedAt || (data.status === 'published' ? nowISO() : null);
   const res = await env.DB.prepare(
     `INSERT INTO articles
@@ -1322,7 +1370,8 @@ async function adminCreateArticle(env, request) {
     await notifyArticlePublished(env, articleId);
     await notifyArticlePublishedWeb(env, articleId).catch(() => {});
   }
-  return json({ ok: true, id: articleId }, 201);
+  if (held) await recordCorrection(env, articleId, `出典リンク切れのため公開を保留（${held}）`);
+  return json({ ok: true, id: articleId, held: !!held, heldReason: held }, 201);
 }
 
 async function adminUpdateArticle(env, request, path) {
@@ -1334,6 +1383,11 @@ async function adminUpdateArticle(env, request, path) {
   const data = validateArticleInput(body);
   if (data.error) return json({ error: data.error }, 400);
 
+  let held = null;
+  if (data.status === 'published' && data.sourceUrl) {
+    const check = await checkSourceAlive(data.sourceUrl);
+    if (!check.ok) { held = check.reason; data.status = 'draft'; }
+  }
   const publishedAt = data.publishedAt || (data.status === 'published' && !existing.published_at ? nowISO() : existing.published_at);
   await env.DB.prepare(
     `UPDATE articles SET title=?, description=?, content=?, thumbnail=?, category=?, status=?,
@@ -1348,7 +1402,17 @@ async function adminUpdateArticle(env, request, path) {
     await notifyArticlePublished(env, id);
     await notifyArticlePublishedWeb(env, id).catch(() => {});
   }
-  return json({ ok: true, id });
+  // 訂正履歴: 公開済み記事の本文・見出し・出典が変わったら記録する
+  if (existing.status === 'published') {
+    const changed = [];
+    if (existing.title !== data.title) changed.push('見出し');
+    if ((existing.description || '') !== data.description) changed.push('概要');
+    if ((existing.content || '') !== data.content) changed.push('本文');
+    if ((existing.source_url || null) !== data.sourceUrl || (existing.source_name || null) !== data.sourceName) changed.push('出典');
+    if (changed.length) await recordCorrection(env, id, `${changed.join('・')}を修正`);
+  }
+  if (held) await recordCorrection(env, id, `出典リンク切れのため公開を保留（${held}）`);
+  return json({ ok: true, id, held: !!held, heldReason: held });
 }
 
 async function adminDeleteArticle(env, path) {

@@ -8,6 +8,7 @@
 // ============================================================
 
 import { json, readBodyJson, nowISO } from './util.js';
+import { saveFollows, deleteFollows, loadFollows, articleMatchesFollows } from './features.js';
 
 const PUSH_WINDOW_MS = 70 * 60 * 1000;
 const FCM_SCOPE = 'https://www.googleapis.com/auth/firebase.messaging';
@@ -26,6 +27,9 @@ export async function registerPushDevice(request, env) {
      VALUES (?, ?, ?, ?)
      ON CONFLICT(token) DO UPDATE SET platform = excluded.platform, updated_at = excluded.updated_at`
   ).bind(token, platform, now, now).run();
+  if (body && (body.keywords !== undefined || body.categories !== undefined)) {
+    await saveFollows(env, 'android', token, body).catch(() => {});
+  }
   return json({ ok: true });
 }
 
@@ -34,6 +38,7 @@ export async function unregisterPushDevice(request, env) {
   const token = String(body?.token || '').trim();
   if (!token) return json({ ok: true });
   await env.DB.prepare('DELETE FROM push_devices WHERE token = ?').bind(token).run();
+  await deleteFollows(env, 'android', token);
   return json({ ok: true });
 }
 
@@ -41,7 +46,7 @@ export async function handlePushNotifications(env) {
   if (!isFcmConfigured(env)) return { ok: false, reason: 'fcm not configured' };
   const cutoff = new Date(Date.now() - PUSH_WINDOW_MS).toISOString();
   const rows = await env.DB.prepare(
-    `SELECT a.id, a.title
+    `SELECT a.id, a.title, a.description, a.content, a.category, a.source_name
      FROM articles a
      WHERE a.status = 'published' AND a.published_at > ?
        AND NOT EXISTS (SELECT 1 FROM push_notifications p WHERE p.article_id = a.id)
@@ -53,11 +58,19 @@ export async function handlePushNotifications(env) {
     'SELECT token FROM push_devices ORDER BY id DESC LIMIT 5000'
   ).all();
   const tokens = (devices.results || []).map((d) => d.token);
+  const followsMap = await loadFollows(env, 'android', tokens);
   let sent = 0;
   for (const article of articles) {
     if (!tokens.length) break;
+    const targets = tokens.filter((token) => articleMatchesFollows(article, followsMap.get(token)));
+    if (!targets.length) {
+      await env.DB.prepare(
+        'INSERT OR IGNORE INTO push_notifications (article_id, sent_at) VALUES (?, ?)'
+      ).bind(article.id, nowISO()).run();
+      continue;
+    }
     const results = await Promise.allSettled(
-      tokens.map((token) => sendFcmMessage(env, token, article).catch(async (err) => {
+      targets.map((token) => sendFcmMessage(env, token, article).catch(async (err) => {
         if (err && (err.status === 404 || err.status === 400)) {
           await env.DB.prepare('DELETE FROM push_devices WHERE token = ?').bind(token).run();
         }
@@ -79,7 +92,7 @@ export async function notifyArticlePublished(env, articleId) {
   if (!isFcmConfigured(env)) return;
   try {
     const row = await env.DB.prepare(
-      `SELECT a.id, a.title FROM articles a
+      `SELECT a.id, a.title, a.description, a.content, a.category, a.source_name FROM articles a
        WHERE a.id = ? AND a.status = 'published'
          AND NOT EXISTS (SELECT 1 FROM push_notifications p WHERE p.article_id = a.id)`
     ).bind(articleId).first();
@@ -89,7 +102,9 @@ export async function notifyArticlePublished(env, articleId) {
     ).all();
     const tokens = (devices.results || []).map((d) => d.token);
     if (!tokens.length) return;
-    await Promise.allSettled(tokens.map((token) => sendFcmMessage(env, token, row)));
+    const followsMap = await loadFollows(env, 'android', tokens);
+    const targets = tokens.filter((token) => articleMatchesFollows(row, followsMap.get(token)));
+    await Promise.allSettled(targets.map((token) => sendFcmMessage(env, token, row)));
     await env.DB.prepare(
       'INSERT OR IGNORE INTO push_notifications (article_id, sent_at) VALUES (?, ?)'
     ).bind(articleId, nowISO()).run();

@@ -18,6 +18,7 @@
 import { clampInt, jstDateStr, nowISO } from './util.js';
 import { notifyArticlePublished } from './push.js';
 import { notifyArticlePublishedWeb } from './webpush.js';
+import { checkSourceAlive } from './features.js';
 
 const OPENROUTER_CHAT_URL = 'https://openrouter.ai/api/v1/chat/completions';
 const OPENROUTER_MODELS_URL = 'https://openrouter.ai/api/v1/models';
@@ -992,6 +993,20 @@ export async function generateFromNewsItem(env, newsItemId, options = {}) {
     const used = await countToday(env);
     if (used >= config.dailyLimit) {
       throw makeError('daily_limit_reached', `Daily AI generation limit (${config.dailyLimit}) reached`, 429);
+    }
+  }
+
+  // 出典なし・リンク切れは公開前に保留する（AI枠を使う前に判定し、
+  // needs_review として次の候補へ進む。下書き生成は従来どおり許可）
+  const willPublish = options.autoPublish !== undefined ? !!options.autoPublish : config.autoPublish;
+  if (willPublish) {
+    const check = await checkSourceAlive(item.source_url);
+    if (!check.ok) {
+      await markNewsStatus(env, item.id, 'skipped').catch(() => {});
+      throw makeError('needs_review', `出典リンク切れのため公開を保留（${check.reason}）`, 422, {
+        reasonCode: check.reason,
+        editorialNotes: `source held: ${check.reason}`,
+      });
     }
   }
 

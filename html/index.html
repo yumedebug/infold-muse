@@ -3311,6 +3311,22 @@ html.has-custom-cursor select { cursor: auto !important; }
   img { max-width: 100% !important; }
   .source-box { border: 1px solid #999 !important; background: #fff !important; color: #000 !important; }
 }
+/* ---- 出典・訂正履歴 / 話題の経緯 / フォロー ---- */
+.trust-box { max-width: 760px; margin: 18px auto 0 0; padding: 16px 20px; background: var(--bg-soft); border: 1px solid var(--border); }
+.trust-box h2 { font-size: 13px; margin: 0 0 10px; letter-spacing: .06em; }
+.trust-row { display: flex; gap: 12px; padding: 6px 0; font-size: 13.5px; border-top: 1px solid var(--border); }
+.trust-row:first-of-type { border-top: 0; }
+.trust-k { color: var(--faint); font-weight: 700; min-width: 92px; }
+.topic-box { margin-top: 44px; }
+.topic-change { padding: 14px 18px; background: var(--bg-soft); border: 1px solid var(--border); border-left: 3px solid var(--primary); font-size: 14.5px; line-height: 1.7; margin-bottom: 18px; }
+.topic-timeline { list-style: none; margin: 0; padding: 0; border-left: 2px solid var(--border); }
+.topic-timeline li { position: relative; padding: 10px 0 10px 22px; }
+.topic-timeline li::before { content: ''; position: absolute; left: -6px; top: 18px; width: 10px; height: 10px; border-radius: 50%; background: var(--primary); }
+.topic-timeline time { display: block; color: var(--faint); font-size: 12px; font-weight: 700; }
+.topic-timeline a { font-weight: 700; }
+.follow-cats { display: flex; flex-wrap: wrap; gap: 8px; margin: 12px 0; }
+.follow-cat { cursor: pointer; }
+.follow-cat.active { background: var(--primary); color: var(--on-primary, #101114); border-color: transparent; }
 </style>
 </head>
 <body>
@@ -3699,6 +3715,17 @@ const I18N = {
     'article.toc': '目次',
     'article.noRelated': '関連記事はありません',
     'article.readOriginal': '元記事を読む',
+    'article.generated': '生成時刻',
+    'article.updated': '更新時刻',
+    'article.trust': '出典と訂正履歴',
+    'article.noCorrections': '訂正履歴はありません',
+    'article.topic': 'この話題の経緯',
+    'article.topicChange': '前回からの変化',
+    'notifications.follow': '興味フォロー',
+    'notifications.followDesc': 'キーワードや分野をフォローすると、Push通知は一致した記事だけに絞られます。空欄なら全記事が届きます。',
+    'notifications.followKeywords': 'キーワード（カンマ区切り）',
+    'notifications.followSave': 'フォローを保存',
+    'notifications.followSaved': 'フォローを保存しました',
     'article.linkLoading': 'リンク情報を取得中…',
     'notfound.title': 'ページが見つかりません',
     'notfound.desc': 'お探しのページは存在しないか、移動しました。',
@@ -4080,6 +4107,17 @@ const I18N = {
     'article.toc': 'Contents',
     'article.noRelated': 'No related articles',
     'article.readOriginal': 'Read the original article',
+    'article.generated': 'Generated',
+    'article.updated': 'Updated',
+    'article.trust': 'Source and corrections',
+    'article.noCorrections': 'No corrections',
+    'article.topic': 'Topic timeline',
+    'article.topicChange': 'What changed',
+    'notifications.follow': 'Follow interests',
+    'notifications.followDesc': 'Follow keywords or categories and push notifications will only include matching articles. Leave empty to receive all.',
+    'notifications.followKeywords': 'Keywords (comma separated)',
+    'notifications.followSave': 'Save follows',
+    'notifications.followSaved': 'Follows saved',
     'article.linkLoading': 'Loading link preview…',
     'notfound.title': 'Page not found',
     'notfound.desc': 'The page you are looking for does not exist or has been moved.',
@@ -5453,6 +5491,7 @@ async function renderArticleDetail(app, id) {
           <div class="meta">
             <span>${esc(t('article.published'))}: <strong>${esc(fmtDate(a.published_at || a.created_at))}</strong></span>
             ${a.source_name ? '<span class="sep"></span><span>' + esc(t('article.source')) + ': <strong>' + esc(a.source_name) + '</strong></span>' : ''}
+            ${a.generated_at ? '<span class="sep"></span><span>' + esc(t('article.generated')) + ': <strong>' + esc(fmtDate(a.generated_at, true)) + '</strong></span>' : ''}
             <span class="sep"></span><span>${esc(t('article.readTime', { n: readingMinutes(a.content) }))}</span>
           </div>
         </header>
@@ -5479,6 +5518,16 @@ async function renderArticleDetail(app, id) {
           <span class="src-name">${esc(a.source_name || '')}</span>
           ${safeUrl(a.source_url) ? '<a class="src-link btn btn-ghost btn-sm" href="' + esc(safeUrl(a.source_url)) + '" target="_blank" rel="noopener noreferrer">' + esc(t('article.readOriginal')) + ' ' + icon('external-link', 13) + '</a>' : ''}
         </div>` : ''}
+        <div class="trust-box">
+          <h2>${esc(t('article.trust'))}</h2>
+          <div class="trust-row"><span class="trust-k">${esc(t('article.source'))}</span><span>${esc(a.source_name || '-')}</span></div>
+          ${a.generated_at ? '<div class="trust-row"><span class="trust-k">' + esc(t('article.generated')) + '</span><span>' + esc(fmtDate(a.generated_at, true)) + '</span></div>' : ''}
+          <div class="trust-row"><span class="trust-k">${esc(t('article.published'))}</span><span>${esc(fmtDate(a.published_at || a.created_at, true))}</span></div>
+          ${a.updated_at && a.updated_at !== a.created_at ? '<div class="trust-row"><span class="trust-k">' + esc(t('article.updated')) + '</span><span>' + esc(fmtDate(a.updated_at, true)) + '</span></div>' : ''}
+          ${(res.corrections && res.corrections.length)
+            ? res.corrections.map((c) => '<div class="trust-row"><span class="trust-k">' + esc(fmtDate(c.created_at, true)) + '</span><span>' + esc(c.note) + '</span></div>').join('')
+            : '<div class="trust-row"><span class="trust-k">-</span><span>' + esc(t('article.noCorrections')) + '</span></div>'}
+        </div>
           </div>
           <aside class="article-rail" aria-label="Article info">
             <div class="spec">
@@ -5505,6 +5554,15 @@ async function renderArticleDetail(app, id) {
         ${res.prev ? '<a class="pn-prev" rel="prev" data-nav="/article/' + res.prev.id + '"><span class="pn-label">' + icon('arrow-left', 13) + ' ' + esc(t('article.prev')) + '</span><span class="pn-title">' + esc(res.prev.title) + '</span></a>' : ''}
         ${res.next ? '<a class="pn-next" rel="next" data-nav="/article/' + res.next.id + '"><span class="pn-label">' + esc(t('article.next')) + ' ' + icon('arrow-right', 13) + '</span><span class="pn-title">' + esc(res.next.title) + '</span></a>' : ''}
       </nav>` : ''}
+      ${res.topic && res.topic.articles && res.topic.articles.length ? `
+      <section class="topic-box">
+        <div class="section-head"><h2 class="section-title">${esc(t('article.topic'))}</h2></div>
+        ${res.topic.change ? '<div class="topic-change"><strong>' + esc(t('article.topicChange')) + '</strong><br>' + esc(res.topic.change) + '</div>' : ''}
+        <ol class="topic-timeline">
+          ${res.topic.articles.map((r) => '<li><time>' + esc(fmtDate(r.published_at || r.created_at, true)) + '</time><a data-nav="/article/' + r.id + '">' + esc(r.title) + '</a></li>').join('')}
+          <li><time>${esc(fmtDate(a.published_at || a.created_at, true))}</time><span>${esc(a.title)}</span></li>
+        </ol>
+      </section>` : ''}
       ${res.related && res.related.length ? `
       <section class="related">
         <div class="section-head">
@@ -5736,11 +5794,34 @@ async function registerWebPush() {
     }
     const payload = typeof sub.toJSON === 'function' ? sub.toJSON() : null;
     if (!payload || !payload.endpoint) return { ok: false, reason: 'no-json' };
-    // サーバー側へ購読を保存（同じ endpoint は更新される）
-    await api.post('/api/push/subscribe', payload);
+    // サーバー側へ購読を保存（同じ endpoint は更新される）。フォロー設定も一緒に送る
+    const follows = readFollows();
+    await api.post('/api/push/subscribe', Object.assign({}, payload, follows));
     return { ok: true, subscription: sub };
   } catch (err) {
     return { ok: false, reason: (err && err.name) || 'error' };
+  }
+}
+const FOLLOWS_KEY = 'infold_follows';
+function readFollows() {
+  try {
+    const raw = localStorage.getItem(FOLLOWS_KEY);
+    const obj = raw ? JSON.parse(raw) : {};
+    return {
+      keywords: Array.isArray(obj.keywords) ? obj.keywords : [],
+      categories: Array.isArray(obj.categories) ? obj.categories : [],
+    };
+  } catch (_) { return { keywords: [], categories: [] }; }
+}
+function writeFollows(follows) {
+  try { localStorage.setItem(FOLLOWS_KEY, JSON.stringify(follows)); } catch (_) {}
+}
+async function syncFollows(follows) {
+  writeFollows(follows);
+  const sub = await getPushSubscription();
+  const payload = sub && typeof sub.toJSON === 'function' ? sub.toJSON() : null;
+  if (payload && payload.endpoint) {
+    await api.post('/api/push/follows', Object.assign({ endpoint: payload.endpoint }, follows));
   }
 }
 function noticeListItems(rows, withSource) {
@@ -5754,6 +5835,7 @@ function noticeListItems(rows, withSource) {
 
 async function renderNotifications(app) {
   setDocMeta(t('notifications.title') + ' | INFOLD', t('notifications.desc'), '', '/notifications');
+  await loadCategories();
   app.innerHTML = '<div class="container"><div class="notice-page">' + skeletonCards(2) + '</div></div>';
   let latest = [];
   try {
@@ -5832,6 +5914,16 @@ async function renderNotifications(app) {
           '<p class="ai-note">' + esc(t('notifications.webPushNote')) + '</p>',
         '</section>',
       '</div>',
+      '<section class="panel notice-panel" id="follow-panel">',
+        '<div class="panel-head"><h2>' + esc(t('notifications.follow')) + '</h2></div>',
+        '<p class="ai-note">' + esc(t('notifications.followDesc')) + '</p>',
+        '<label class="ai-note" for="follow-keywords">' + esc(t('notifications.followKeywords')) + '</label>',
+        '<input class="input" id="follow-keywords" type="text" maxlength="500" value="' + esc(readFollows().keywords.join(', ')) + '" placeholder="OpenAI, Gemini, 半導体">',
+        '<div class="follow-cats">' + (state.categories || []).map((c) =>
+          '<button type="button" class="chip follow-cat' + (readFollows().categories.includes(c.slug) ? ' active' : '') + '" data-follow-cat="' + esc(c.slug) + '" aria-pressed="' + readFollows().categories.includes(c.slug) + '">' + esc(categoryName(c.slug)) + '</button>'
+        ).join('') + '</div>',
+        '<div class="ai-config-actions"><button class="btn btn-primary btn-sm" id="follow-save">' + esc(t('notifications.followSave')) + '</button></div>',
+      '</section>',
       '<section class="panel notice-panel">',
         '<div class="panel-head"><h2>' + esc(t('notifications.newArticles')) + '</h2></div>',
         newHtml,
@@ -5856,6 +5948,27 @@ async function renderNotifications(app) {
         }
       } catch (_) { toast(t('toast.error'), 'error'); }
       renderNotifications(app);
+    };
+  }
+  app.querySelectorAll('[data-follow-cat]').forEach((btn) => {
+    btn.onclick = () => {
+      btn.classList.toggle('active');
+      btn.setAttribute('aria-pressed', btn.classList.contains('active'));
+    };
+  });
+  const followSave = $('#follow-save', app);
+  if (followSave) {
+    followSave.onclick = async () => {
+      followSave.disabled = true;
+      try {
+        const keywords = ($('#follow-keywords', app).value || '')
+          .split(/[,、\n]/).map((x) => x.trim()).filter(Boolean).slice(0, 20);
+        const categories = [...app.querySelectorAll('[data-follow-cat].active')]
+          .map((btn) => btn.getAttribute('data-follow-cat'));
+        await syncFollows({ keywords, categories });
+        toast(t('notifications.followSaved'), 'success');
+      } catch (_) { toast(t('toast.error'), 'error'); }
+      finally { followSave.disabled = false; }
     };
   }
   const testBtn = $('#notif-test', app);

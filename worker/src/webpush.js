@@ -18,6 +18,7 @@
 // ============================================================
 
 import { json, readBodyJson, nowISO } from './util.js';
+import { saveFollows, deleteFollows, loadFollows, articleMatchesFollows } from './features.js';
 
 const PUSH_WINDOW_MS = 70 * 60 * 1000;
 const RECORD_SIZE = 4096;
@@ -296,6 +297,9 @@ export async function registerWebPushSubscription(request, env) {
        ua = excluded.ua,
        updated_at = excluded.updated_at`
   ).bind(endpoint, p256dh, auth, ua, now, now).run();
+  if (body && (body.keywords !== undefined || body.categories !== undefined)) {
+    await saveFollows(env, 'web', endpoint, body).catch(() => {});
+  }
   return json({ ok: true });
 }
 
@@ -304,6 +308,7 @@ export async function unregisterWebPushSubscription(request, env) {
   const endpoint = String(body?.endpoint || '').trim();
   if (!endpoint) return json({ ok: true });
   await deleteSubscription(env, endpoint);
+  await deleteFollows(env, 'web', endpoint);
   return json({ ok: true });
 }
 
@@ -315,7 +320,7 @@ export async function handleWebPushNotifications(env) {
   if (!vapidConfigured(env)) return { ok: false, reason: 'vapid not configured' };
   const cutoff = new Date(Date.now() - PUSH_WINDOW_MS).toISOString();
   const rows = await env.DB.prepare(
-    `SELECT a.id, a.title FROM articles a
+    `SELECT a.id, a.title, a.description, a.content, a.category, a.source_name FROM articles a
      WHERE a.status = 'published' AND a.published_at > ?
        AND NOT EXISTS (SELECT 1 FROM web_push_notifications p WHERE p.article_id = a.id)
      ORDER BY a.published_at ASC LIMIT 20`
@@ -327,11 +332,20 @@ export async function handleWebPushNotifications(env) {
     'SELECT endpoint, p256dh, auth FROM web_push_subscriptions ORDER BY id DESC LIMIT 5000'
   ).all();
   const subscriptions = subs.results || [];
+  const followsMap = await loadFollows(env, 'web', subscriptions.map((x) => x.endpoint));
   let sent = 0;
   for (const article of articles) {
     if (!subscriptions.length) break;
+    const targets = subscriptions.filter((sub) => articleMatchesFollows(article, followsMap.get(sub.endpoint)));
+    if (!targets.length) {
+      // 全員フォロー外でも通知済みにして再送ループを防ぐ
+      await env.DB.prepare(
+        'INSERT OR IGNORE INTO web_push_notifications (article_id, sent_at) VALUES (?, ?)'
+      ).bind(article.id, nowISO()).run();
+      continue;
+    }
     const results = await Promise.allSettled(
-      subscriptions.map((sub) =>
+      targets.map((sub) =>
         sendWebPush(env, sub, article).catch(async (err) => {
           if (err && (err.status === 404 || err.status === 410)) {
             await deleteSubscription(env, sub.endpoint);
@@ -358,7 +372,7 @@ export async function notifyArticlePublishedWeb(env, articleId) {
   if (!vapidConfigured(env)) return;
   try {
     const row = await env.DB.prepare(
-      `SELECT a.id, a.title FROM articles a
+      `SELECT a.id, a.title, a.description, a.content, a.category, a.source_name FROM articles a
        WHERE a.id = ? AND a.status = 'published'
          AND NOT EXISTS (SELECT 1 FROM web_push_notifications p WHERE p.article_id = a.id)`
     ).bind(articleId).first();
@@ -369,9 +383,11 @@ export async function notifyArticlePublishedWeb(env, articleId) {
     ).all();
     const subscriptions = subs.results || [];
     if (!subscriptions.length) return;
+    const followsMap = await loadFollows(env, 'web', subscriptions.map((x) => x.endpoint));
+    const targets = subscriptions.filter((sub) => articleMatchesFollows(row, followsMap.get(sub.endpoint)));
 
     await Promise.allSettled(
-      subscriptions.map((sub) =>
+      targets.map((sub) =>
         sendWebPush(env, sub, row).catch((err) => {
           if (err && (err.status === 404 || err.status === 410)) {
             return deleteSubscription(env, sub.endpoint);
