@@ -478,6 +478,52 @@ async function cspReportResponse(request, env) {
   return new Response(null, { status: 204, headers: { 'Cache-Control': 'no-store' } });
 }
 
+/** Admin-only aggregation of stored CSP reports: counts by directive and
+ *  blocked host, plus recent samples (host/path only, query stripped). */
+async function adminCspReports(env) {
+  let rows = [];
+  try {
+    const res = await env.DB.prepare(
+      'SELECT body, created_at FROM csp_reports ORDER BY id DESC LIMIT 500'
+    ).all();
+    rows = res.results || [];
+  } catch { /* table not created yet: zero reports */ }
+  const byDirective = {};
+  const byHost = {};
+  const recent = [];
+  let violations = 0;
+  for (const row of rows) {
+    let parsed;
+    try { parsed = JSON.parse(row.body); } catch { continue; }
+    const items = Array.isArray(parsed) ? parsed : [parsed];
+    for (const item of items) {
+      const body = (item && (item.body || item['csp-report'])) || {};
+      const directive = String(body.effectiveDirective || body['violated-directive'] || 'unknown');
+      const blocked = String(body.blockedURL || body['blocked-uri'] || '');
+      let host = blocked.slice(0, 60);
+      let sample = blocked.slice(0, 120);
+      try {
+        const u = new URL(blocked);
+        host = u.hostname;
+        sample = `${u.origin}${u.pathname}`.slice(0, 160);
+      } catch { /* inline/eval/data: keep raw prefix */ }
+      violations += 1;
+      byDirective[directive] = (byDirective[directive] || 0) + 1;
+      byHost[host] = (byHost[host] || 0) + 1;
+      if (recent.length < 20) recent.push({ directive, blocked: sample, created_at: row.created_at });
+    }
+  }
+  const sortDesc = (obj) => Object.fromEntries(Object.entries(obj).sort((a, b) => b[1] - a[1]));
+  return json({
+    ok: true,
+    report_rows: rows.length,
+    violations,
+    by_directive: sortDesc(byDirective),
+    by_blocked_host: sortDesc(byHost),
+    recent,
+  });
+}
+
 const SECURITY_HEADERS = {
   'Strict-Transport-Security': 'max-age=31536000; includeSubDomains',
   'X-Content-Type-Options': 'nosniff',
@@ -488,14 +534,18 @@ const SECURITY_HEADERS = {
 
 // CSP is Report-Only for now: observe violations (Meax ads, inline
 // script/style, arbitrary article thumbnail hosts) without breaking
-// display/ads/notifications. Tighten later from /csp-report data.
+// display/ads/notifications. Aggregated reports: GET /api/admin/csp-reports.
+// 2026-12-25 aggregation (7 rows / 13 violations): connect-src api.meax.jp x8
+// (Meax ad API), script-src-elem static.cloudflareinsights.com x4 (Cloudflare
+// Web Analytics beacon), script-src example.invalid x1 (test). The two real
+// hosts are now allowlisted below; still Report-Only, not enforced.
 const CSP_REPORT_ONLY = [
   "default-src 'self'",
-  "script-src 'self' 'unsafe-inline' https://ar-cdn.net https://maa-sdk.dstk.jp",
+  "script-src 'self' 'unsafe-inline' https://ar-cdn.net https://maa-sdk.dstk.jp https://static.cloudflareinsights.com",
   "style-src 'self' 'unsafe-inline'",
   "img-src 'self' data: blob: https:",
   "font-src 'self' data:",
-  "connect-src 'self' https://ar-cdn.net https://*.dstk.jp",
+  "connect-src 'self' https://ar-cdn.net https://*.dstk.jp https://api.meax.jp",
   "frame-src https:",
   "media-src 'self' data: blob: https:",
   "worker-src 'self' blob:",
@@ -866,6 +916,7 @@ async function handleAdmin(request, env, url, path, method) {
 
   // ---- stats / dashboard ----
   if (method === 'GET' && path === '/api/admin/stats') return adminStats(env);
+  if (method === 'GET' && path === '/api/admin/csp-reports') return adminCspReports(env);
   if (method === 'GET' && path === '/api/admin/codes') return json({ codes: await listRedeemCodes(env) });
   if (method === 'POST' && path === '/api/admin/codes') {
     const body = await readBodyJson(request);

@@ -3,7 +3,7 @@
   "version": "1.0.0",
   "private": true,
   "type": "module",
-  "description": "INFOLD — Cloudflare-powered news media site (Workers + D1 + R2 + Cron + Gemini)",
+  "description": "INFOLD — Cloudflare-powered news media site (Workers + D1 + Workers AI)",
   "engines": {
     "node": ">=18"
   },
@@ -22,7 +22,8 @@
     "db:tables": "wrangler d1 execute news-site-db --remote --command=\"SELECT name FROM sqlite_master WHERE type='table' ORDER BY name;\"",
     "create-admin": "node scripts/create-admin.js",
     "build:deploy": "node scripts/build-cloud-deploy.mjs",
-    "logs": "wrangler tail"
+    "logs": "wrangler tail",
+    "test": "node --test \"tests/*.test.mjs\""
   },
   "devDependencies": {
     "wrangler": "^4.14.0"

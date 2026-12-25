@@ -91,7 +91,8 @@ export function normalizeFollows(input) {
   )].slice(0, max);
   return {
     keywords: clean(input?.keywords, 20, 50),
-    categories: clean(input?.categories, 20, 50).map((s) => s.toLowerCase()),
+    // Dedupe again after lowercasing so 'AI' and 'ai' collapse to one.
+    categories: [...new Set(clean(input?.categories, 20, 50).map((s) => s.toLowerCase()))],
   };
 }
 

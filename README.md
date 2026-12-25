@@ -1,158 +1,106 @@
-# INFOLD News — Cloudflare Workers デプロイ手順
+# INFOLD — テクノロジーニュースサイト / アプリ
 
-ニュース・メディアサイト。フロントエンド（`html/`）と API・自動投稿を **1つの Cloudflare Worker** にまとめてデプロイする。
+正規ドメインは **https://infold.f5.si**（`infold.amula.me` と
+`infold-news.nknk.workers.dev` はそこへ 301 リダイレクト）。
+フロントエンド（`html/`）と API・自動投稿を **1つの Cloudflare Worker**
+（`infold-news`）にまとめてデプロイする。日本語・英語対応。
 
 ## 構成（すべて Workers 1 本に集約）
 
 ```
 Cloudflare Worker（infold-news）
-├── 静的アセット  html/  （index.html 1ファイル = HTML + CSS + JS 全部インライン）
-├── API           /api/* （記事・検索・画像配信）
+├── 静的アセット  html/  （index.html = HTML + CSS + JS 全部インライン）
+├── API           /api/* （記事・検索・画像配信・通知・ポイント）
 ├── 管理API        /api/admin/* （セッション保護）
-├── D1            DB     （記事・ユーザー・セッション・自動投稿状態）
-├── R2            IMAGES （画像保存）
-└── Cron          0 * * * * （ITFIS取り込み 1時間間隔（Freeプラン最大頻度）+ 毎日 08:00 JST 自動投稿）
+├── D1            DB（記事・ユーザー・セッション・自動投稿状態ほか）
+├── D1            POINTS（INFOLD POINT 専用）
+├── Workers AI    AI binding（AI記事生成、無料枠）
+└── Cron          0 * * * *（毎時 tick。自動投稿は 08:00 / 12:00 / 20:00 JST の1日3回）
 ```
 
-- フロントエンドは **`html/index.html` 1ファイル** に HTML・CSS・JavaScript をすべて含む（外部CSS/JSなし、参照する外部ファイルなし）。
-- **`html/` フォルダ内のファイル数は 1**（上限 1000 を大きく下回る。Workers 静的アセット上限は 2万ファイル）。
+- フロントエンドは **`html/index.html` に HTML・CSS・JavaScript をすべてインライン**で含む。
+  この形式は意図的なもので、CSS/JS の外部化はしない。
+- UI 2.0 方針: 企業サイト型の情報設計、黒・白・グレー基調＋アクセントグリーン
+  （ダーク `#101114` / `#83C441`、ライト `#FFFFFF` / `#6EAA35`）、両テーマ対応。
+  Liquid Glass は廃止済み。広告は **Meax のみ**（Ninja AdMax は使用・導入禁止）。
+- アイコンは緑地（`#83C441`）＋黒太字 N。
 - 設定ファイル（`wrangler.jsonc`・`package.json`・migrations など）は **html/ に入れない**。
   html/ は公開配信されるため、入れると D1 の database_id などが外部に漏れる。
 
 ## 必要なもの
 
 - Node.js 18+
-- Cloudflare アカウント
-- Google Gemini API Key
-
-## Cloudflare Dashboard で行う作業
-
-1. **D1 データベース**作成 → 名前 `infold-news-db`（作成後に `database_id` を控える）
-2. **R2 バケット**作成 → 名前 `news-site-images`
-3. （Worker は `wrangler deploy` 時に自動作成される）
+- Cloudflare アカウント（Workers / D1 / Workers AI）
+- AI記事生成に外部APIキーは不要（Workers AI binding を使う）
 
 ## ローカルで行うコマンド
 
 ```bash
 npm install                       # 依存関係インストール
-
-npm run db:migrate:local          # ローカル D1 に migration 適用
+npm test                          # 回帰テスト（node:test、tests/）
 npm run dev                       # ローカル開発サーバー
-npm run create-admin              # 管理者ユーザー作成（SQL を出力）
-
-npm run db:migrate:remote         # 本番 D1 に migration 適用
-npm run deploy                    # ★ Workers へデプロイ（フロント + API + cron 全部）
+npm run deploy                    # Workers へデプロイ（フロント + API + cron 全部）
 ```
 
 **`npm run deploy` 1回で完了。** html フォルダを個別にアップロードする必要はない
 （`wrangler.jsonc` の `assets.directory: "./html"` により自動で同梱される）。
 
-## 設定（wrangler.jsonc）
+## 設定（wrangler.jsonc の vars）
 
-```jsonc
-{
-  "assets": {
-    "directory": "./html",          // ★ フロント（index.html）を同梱
-    "binding": "ASSETS",
-    "not_found_handling": "none"    // 一致しないパスは Worker へ（SPA フォールバック）
-  },
-  "d1_databases": [{ "binding": "DB", "database_name": "infold-news-db", "database_id": "..." }],
-  "r2_buckets":   [{ "binding": "IMAGES", "bucket_name": "news-site-images" }],
-  "triggers": { "crons": ["0 * * * *"] },
-  "vars": {
-    "GEMINI_MODEL": "gemini-flash-latest",
-    "ALLOWED_ORIGINS": ""            // 通常は空でOK（同一オリジン運用のため）
-  }
-}
-```
+| var | 現行値・意味 |
+| --- | --- |
+| `WORKERS_AI_MODEL` | `@cf/google/gemma-4-26b-a4b-it`（AI記事生成モデル。コードはこの環境変数から読む） |
+| `BILLING_ENABLED` | `"false"`（課金UIは非表示中。POINT購入コード・Stripe設定は保持。再公開は `"true"` に戻して deploy） |
+| `SUPPORT_ENABLED` | `"true"`（Buy Me a Coffee 支援導線を表示。https://www.buymeacoffee.com/infoldtech ） |
+| `ALLOWED_ORIGINS` | 空（同一オリジン運用） |
+| `TRANSLATION_MODEL` | 翻訳用モデル名。キーは Secret `TRANSLATION_API_KEY`（値は書かない） |
 
-- `database_id` は自分の D1 の ID に置き換える（`wrangler d1 info` で確認）。
-- `ALLOWED_ORIGINS`: フロントと API が同じ Workers ドメインなら不要（空のまま）。
-  将来カスタムドメインや別オリジンから API を叩く場合のみ設定。
+Secret の値は README・ソース・フロントエンドに書かない。
 
-## Secret 設定
+## AI記事生成と自動投稿
 
-```bash
-wrangler secret put GEMINI_API_KEY
-# プロンプトに Gemini API キーを入力
-```
+- 生成は **Cloudflare Workers AI 無料枠**のみ。モデルIDは環境変数 `WORKERS_AI_MODEL`
+  から取得し、コードに固定しない。
+- **無料枠を使い切ったらその枠はスキップ**し、有料モデルや他プロバイダへ
+  自動で切り替えない（スキップ理由は管理画面に残る）。
+- 自動投稿は **1日3回（08:00 / 12:00 / 20:00 JST）**。枠ごとに
+  `automation_state` を分け、公開時に Web Push + Android（FCM）通知を送る（重複防止）。
+- 候補は出版社リンク優先。同日3記事の重複除外・出典分散あり。
+- 公開前品質ゲート: 見出し2未満・段落3未満・本文500字未満・日本語比率50%未満・
+  出典URLなしは公開しない。出典リンクが欠落・不正・404/410 の記事は保留する
+  （403/429/5xx/通信エラーは bot ブロックの可能性があるため保留しない）。
+- 記事ページには出典・生成時刻・公開時刻・訂正履歴と、同一トピックの過去記事
+  （「この話題の経緯」）を表示する。
+- 通知は `/notifications` の「興味フォロー」（キーワード・カテゴリ）で絞り込める。
+  未設定の購読者には全件配信する。
 
-## AI記事生成（OpenRouter）
-
-管理画面の **`/admin/ai`**（AI Article Studio）から、RSS / ITFIS のニュースをもとに
-INFOLD 独自の日本語記事を生成・編集・公開できます。
-
-### 1. APIキー設定
-
-管理画面の **`/admin/ai`** の「APIキー」欄に貼り付けて保存します（Cloudflare D1 の
-`settings.openrouter_api_key` に保存・再表示なし）。Secret を使う場合はこちらでも構いません。
-
-```bash
-wrangler secret put OPENROUTER_API_KEY
-# OpenRouter の API キー（sk-or-...）を入力
-```
-
-画面で保存したキーが優先され、未設定のときだけ Secret が使われます。
-APIキーは Worker からのみ参照され、フロントエンド・APIレスポンス・ログには出力されません。
-
-### 2. D1 マイグレーション（必須）
-
-```bash
-npm run db:migrate:ai:remote  # 本番D1（ローカルは db:migrate:ai:local）
-# = migrations/0004_ai_generations.sql（追加のみ・既存データは変更しない）
-```
-
-`ai_news_items`（生成候補ニュース）と `ai_generations`（生成履歴）を追加します。
-既存テーブル（articles / users / categories / sessions）は変更しません。
-
-### 3. モデル
-
-- 既定: `openrouter/free`（無料モデルの自動ルーター）
-- 比較候補: `nvidia/nemotron-3-ultra:free` などの `:free` モデル
-- **無料モデルのみ**使用します（`:free` で終わる ID、または `openrouter/free`）。無料モデルが
-  利用できない場合、自動的に有料モデルへ切り替えることはせず、管理画面にエラーを表示して処理を停止します。
-- モデルIDは管理画面で変更できます。環境変数 `OPENROUTER_MODEL` を設定した場合はそちらが優先されます
-  （`wrangler secret put OPENROUTER_MODEL` または `wrangler.jsonc` の `vars`）。
-
-### 4. 生成の流れ
+生成の流れ:
 
 ```text
-Cron（毎時）/ 手動「ニュースを取得」
-  → RSS（Google News / GIZMODO / GIGAZINE）+ ITFIS 記事を ai_news_items へ保存（URL重複は除外）
-  → 自動投稿は Google ニュース由来の候補のみ（管理画面からの手動生成は全ソース）
-  → OpenRouter（:free モデルのみ）
-  → JSON スキーマ検証（不正な出力は保存しない）
-  → articles へ下書き保存（「生成後すぐ公開」をONにすると公開）
-  → ai_generations に生成履歴を追加（再生成しても過去の履歴は残る）
+Cron（毎時 tick）→ 08:00 / 12:00 / 20:00 JST の枠判定
+  → RSS（Google News / 出版社RSS / ITFIS）から候補取得
+  → 出典リンク確認 → Workers AI（WORKERS_AI_MODEL）で記事執筆
+  → 品質ゲート → 公開 → Web Push + FCM 通知
 ```
 
-- 1日の生成上限は管理画面で設定できます（既定 10）。上限に達すると処理を保留します。
-- 429（レート制限）はリトライせず、その回の生成を失敗として記録し、画面に表示します。
-- 無料枠の上限値そのものは OpenRouter から正確に取得できないため、画面には推測値を表示しません。
+## 課金・支援の現状
 
-## 動作確認
+- POINT購入（Stripe Checkout + Webhook署名検証）は実装済みだが、
+  `BILLING_ENABLED=false` で**課金UIは非表示中**。コード・設定・購入済みポイントは
+  削除していない。再公開は本人の明示的な指示がある場合のみ。
+- 価格は 1pt = 1円（100pt/100円、550pt/500円、1,200pt/1,000円）、
+  購入ポイントは180日期限ロット・期限順消費。
+- 月額プランと有料記事単品は未実装。
+- 支援導線は Buy Me a Coffee（buymeacoffee.com/infoldtech）を表示中。
 
-| 項目 | 確認方法 |
-| --- | --- |
-| フロント表示 | `https://infold-news.<あなたのサブドメイン>.workers.dev` を開く |
-| API 動作 | 同 URL の `/api/articles` が JSON を返す |
-| 日本語/English | ヘッダーの切替 |
-| ライト/ダーク | ヘッダーの ☀️/🌙 |
-| 管理者ログイン | `/admin/login` |
-| 自動投稿 | Cron `0 * * * *`（ITFIS取り込みは毎時、日次の自動投稿は 08:00 JST に開始） |
+## セキュリティ・配信まわり
 
-## Cron 確認
-
-```bash
-wrangler deploy --dry-run   # 設定の検証
-# または Dashboard → Workers → 該当 Worker → Triggers で確認
-```
-
-## D1 確認
-
-```bash
-npm run db:tables   # テーブル一覧（remote・ニュース用D1）
-```
+- CSP は Report-Only（`POST /csp-report` で違反レポートを D1 `csp_reports` に保存、
+  直近500件）。集計は管理API `GET /api/admin/csp-reports`
+  （ディレクティブ別・ブロック先ホスト別件数と直近サンプル）。
+- `/healthz`、`/feed.json`（JSON Feed）、`/rss.xml`、`/news-sitemap.xml`、
+  `/llms.txt`、`/.well-known/security.txt`、`/opensearch.xml` を配信する。
+- `/admin`・`/search` は noindex。記事には印刷用スタイルあり。
 
 ## ポイント機能（INFOLD POINT）
 
@@ -163,20 +111,24 @@ npm run db:tables   # テーブル一覧（remote・ニュース用D1）
 - データは**専用D1 `INFOLD_POINTS`**（binding `POINTS`）に保存。既存のニュース用D1のテーブルは変更していません
   （読者アカウントは既存D1に新規テーブル `readers` / `reader_sessions` を追加）。
 
-```bash
-# ポイント専用D1のマイグレーション
-wrangler d1 execute INFOLD_POINTS --remote --file=migrations/points_0001.sql
-# 読者テーブルのマイグレーション（ニュース用D1）
-wrangler d1 execute news-site-db --remote --file=migrations/0002_readers.sql
-# 既存ITFIS記事のプレースホルダ画像を実画像に差し替え（任意・一括）
-node scripts/backfill-itfis-images.mjs
-```
+## 動作確認
+
+| 項目 | 確認方法 |
+| --- | --- |
+| フロント表示 | https://infold.f5.si を開く |
+| API 動作 | `/api/articles` が JSON を返す |
+| ヘルスチェック | `/healthz` が 200 |
+| 管理者ログイン | `/admin/login` |
+| 自動投稿 | 管理画面の automation 状態（08:00 / 12:00 / 20:00 JST の枠ごと） |
+| 回帰テスト | `npm test` |
 
 ## 注意
 
-- `GEMINI_API_KEY` をフロントエンドやソースコードに書かない。
-- `html/` にはフロントエンドのファイル（現状 index.html のみ）だけを置く。
+- Secret の値をフロントエンドやソースコードに書かない。
+- `html/` にはフロントエンドのファイルだけを置く。
   設定・SQL・鍵ファイルは絶対に入れない（公開されてしまう）。
+- 既存の API・D1 データ・ログイン・アカウント・INFOLD POINT・Web Push・
+  管理画面は全面維持する。UI改修で壊さない。
 
 ---
 
@@ -197,7 +149,7 @@ Cloudflare Worker / D1（既存のバックエンドをそのまま使用）
 - **WebView / TWA / Chrome は一切使用しません**。すべての画面（ホーム・記事一覧・記事詳細・カテゴリ・検索・ログイン・アカウント・INFOLD POINT・一時的な広告削除・設定）を Android ネイティブ UI で描画します。
 - データは既存の INFOLD API（Cloudflare Worker / D1）から取得します。既存 API を変更せずにそのまま利用できます（認証は Web 版と同じクッキーベース）。
 - ブランドカラー（シアン/マゼンタ）・**ダーク/ライトテーマ・日本語/English** をネイティブ UI で再現しています。
-  ※ リキッドグラス（半透明ガラス風）は Web 版のみで使用し、Android アプリではソリッドな配色にしています（Web 版のデザインは変更していません）。
+  ※ Web 版は UI 2.0（不透明背景・境界線・タイポグラフィ、Liquid Glass は廃止済み）。Android アプリもソリッドな配色です。
 - 記事内の**外部リンクのみ**外部ブラウザで開きます。
 - 新着記事の **FCM プッシュ通知**に対応しています（通知タップで該当記事のネイティブ詳細画面を開きます）。
 - ネットワーク接続できない場合は、ネイティブのエラー画面で「ネットワーク環境が整った場所でこちらのアプリを再度開き直してください。」と表示します。
