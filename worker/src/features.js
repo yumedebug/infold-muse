@@ -183,9 +183,17 @@ export function scoreTopic(article, candidate) {
   const b = topicTokens(`${candidate.title} ${candidate.description || ''}`);
   let score = 0;
   const shared = [];
-  for (const t of a) if (b.has(t)) { score += t.length >= 4 ? 3 : 2; shared.push(t); }
+  // Distinctive = latin / katakana proper-noun-like tokens. Generic kanji
+  // bigrams (脆弱性, 認証, 開発...) alone must not bundle unrelated stories.
+  let distinctive = 0;
+  for (const t of a) if (b.has(t)) {
+    const isDistinctive = /^[a-z0-9.+#-]+$/.test(t) || /^[ァ-ヶー]+$/.test(t);
+    if (isDistinctive) distinctive += 1;
+    score += isDistinctive ? 4 : 1;
+    shared.push(t);
+  }
   if (article.category && article.category === candidate.category) score += 1;
-  return { score, shared };
+  return { score, shared, distinctive };
 }
 
 // Short "what changed since the previous article on this topic" line.

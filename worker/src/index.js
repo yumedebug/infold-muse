@@ -1182,7 +1182,7 @@ async function getArticle(env, path) {
     ).bind(id).all()).results || [];
     const scored = pool
       .map((r) => ({ ...r, ...scoreTopic(row, r) }))
-      .filter((r) => r.score >= 5 && r.shared.length >= 2)
+      .filter((r) => r.distinctive >= 1 && r.score >= 6 && r.shared.length >= 2)
       .sort((a, b) => b.score - a.score)
       .slice(0, 5)
       .sort((a, b) => String(a.published_at || a.created_at).localeCompare(String(b.published_at || b.created_at)));
@@ -1190,7 +1190,7 @@ async function getArticle(env, path) {
       (r) => String(r.published_at || r.created_at || '') < String(row.published_at || row.created_at || '')
     );
     topic = {
-      articles: scored.map(({ score, shared, ...r }) => r),
+      articles: scored.map(({ score, shared, distinctive, ...r }) => r),
       change: previous ? topicChange(row, previous) : '',
     };
   } catch { /* topic bundle is best-effort */ }
