@@ -185,9 +185,11 @@ export function scoreTopic(article, candidate) {
   const shared = [];
   // Distinctive = latin / katakana proper-noun-like tokens. Generic kanji
   // bigrams (脆弱性, 認証, 開発...) alone must not bundle unrelated stories.
+  const GENERIC = new Set(['ai', 'it', 'cve', 'cvss', 'api', 'sdk', 'gpu', 'cpu', 'os', 'pc', 'web', 'app', 'コード', 'モデル', 'データ', 'サービス', 'システム', 'ユーザー', 'リリース', 'アップデート']);
   let distinctive = 0;
   for (const t of a) if (b.has(t)) {
-    const isDistinctive = /^[a-z0-9.+#-]+$/.test(t) || /^[ァ-ヶー]+$/.test(t);
+    const isDistinctive = t.length >= 3 && !GENERIC.has(t) &&
+      (/^[a-z0-9.+#-]+$/.test(t) || /^[ァ-ヶー]+$/.test(t));
     if (isDistinctive) distinctive += 1;
     score += isDistinctive ? 4 : 1;
     shared.push(t);
