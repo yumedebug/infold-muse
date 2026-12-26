@@ -80,7 +80,7 @@ const ALLOWED_UPLOAD_TYPES = ['image/png', 'image/jpeg', 'image/jpg', 'image/web
 
 // Canonical public origin (decided 2026-12-12).
 const SITE_ORIGIN = 'https://infold.f5.si';
-const LEGACY_HOSTS = new Set(['infold.amula.me', 'infold-news.nknk.workers.dev']);
+const LEGACY_HOSTS = new Set(['infold.amula.me']); // workers.devは学校等f5.siが開けない環境向けにリダイレクトしない
 
 function xmlEscape(value) {
   return sanitizeText(value)
