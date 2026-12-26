@@ -1,6 +1,20 @@
 // INFOLD: source trust (corrections / link check), push follows, topic bundle.
 import { nowISO } from './util.js';
 
+// ---- text sanitizing (mojibake / lone surrogates / XML-invalid controls) ----
+// Slicing by UTF-16 units can split a surrogate pair (emoji etc.) and the
+// lone half encodes as U+FFFD in feeds. Always slice by code point.
+export function safeSlice(value, max) {
+  return [...String(value == null ? '' : value)].slice(0, max).join('');
+}
+export function sanitizeText(value) {
+  return String(value == null ? '' : value)
+    .replace(/\uFFFD/g, '')
+    .replace(/[\u0000-\u0008\u000B\u000C\u000E-\u001F\u007F]/g, '')
+    .replace(/[\uD800-\uDBFF](?![\uDC00-\uDFFF])/g, '')
+    .replace(/(?<![\uD800-\uDBFF])[\uDC00-\uDFFF]/g, '');
+}
+
 let tablesReady = null;
 export function ensureFeatureTables(env) {
   if (!tablesReady) {

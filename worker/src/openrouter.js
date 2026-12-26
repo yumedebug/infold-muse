@@ -18,7 +18,7 @@
 import { clampInt, jstDateStr, nowISO } from './util.js';
 import { notifyArticlePublished } from './push.js';
 import { notifyArticlePublishedWeb } from './webpush.js';
-import { checkSourceAlive } from './features.js';
+import { checkSourceAlive, sanitizeText, safeSlice } from './features.js';
 
 const OPENROUTER_CHAT_URL = 'https://openrouter.ai/api/v1/chat/completions';
 const OPENROUTER_MODELS_URL = 'https://openrouter.ai/api/v1/models';
@@ -707,7 +707,7 @@ function normalizeCategory(value) {
 }
 
 function cleanText(value, max) {
-  return String(value == null ? '' : value).replace(/\s+/g, ' ').trim().slice(0, max);
+  return safeSlice(sanitizeText(value).replace(/\s+/g, ' ').trim(), max);
 }
 
 function validateGeneratedArticle(parsed, item) {
@@ -762,7 +762,7 @@ function validateGeneratedArticle(parsed, item) {
   if (letters.length && japanese / letters.length < 0.5) {
     throw makeError('invalid_output', 'Quality gate: Japanese ratio too low', 502);
   }
-  if (/\uFFFD/.test(title + lead + bodyText)) {
+  if (/[\uFFFD\u0000-\u0008\u000B\u000C\u000E-\u001F]/.test(title + lead + bodyText)) {
     throw makeError('invalid_output', 'Quality gate: replacement character (mojibake) in generated text', 502);
   }
   if (!/^https?:\/\//i.test(String(item.source_url || ''))) {

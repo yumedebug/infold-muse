@@ -6545,6 +6545,7 @@ async function renderAdminDashboard(app, user) {
     '<div class="panel" id="codes-panel"><div class="panel-head"><h2>当選コード（1週間広告なし）</h2></div>' +
       '<div class="panel-actions"><button class="btn btn-ghost btn-sm" id="codes-gen-btn">コードを3個発行</button></div>' +
       '<div id="codes-list" class="small"></div></div>',
+    '<div class="panel" id="selfcheck-panel"><div class="panel-head"><h2>セルフチェック</h2></div><div id="selfcheck-body"><div class="skeleton sk-line w90"></div></div></div>',
     '<div class="panel" id="auto-panel"><div class="panel-head"><h2>' + esc(t('admin.automationCard')) + '</h2></div><div id="auto-body"><div class="skeleton sk-line w90"></div><div class="skeleton sk-line w60" style="margin-top:10px"></div></div></div>',
     '<div class="panel" id="views-panel"><div class="panel-head"><h2>閲覧数Top10</h2></div><div id="views-body"><div class="skeleton sk-line w90"></div></div></div>',
     '<div class="panel" id="charts-panel"><div class="panel-head"><h2>閲覧の推移（直近14日）とカテゴリ別</h2></div><div id="charts-body"><div class="skeleton sk-line w90"></div></div></div>',
@@ -6558,6 +6559,17 @@ async function renderAdminDashboard(app, user) {
       : 'まだコードがありません';
   };
   api.get('/api/admin/codes').then((r) => renderCodes(r.codes)).catch(() => {});
+  api.get('/api/admin/self-check').then((r) => {
+    const box = $('#selfcheck-body'); if (!box) return;
+    const line = (label, v) => '<div class="info-item"><div class="k">' + esc(label) + '</div><div class="v">' + esc(v) + '</div></div>';
+    const slots = (r.automation && r.automation.recent || []).map((x) => x.date + ' ' + x.status).join(' / ') || 'なし';
+    box.innerHTML = '<div class="info-list">' +
+      line('CSP違反（24h / 累計）', r.csp && r.csp.ok ? r.csp.recent_24h + ' / ' + r.csp.total : '取得失敗') +
+      line('訂正履歴', r.corrections && r.corrections.ok ? r.corrections.total + '件' : '取得失敗') +
+      line('フォロー設定済み購読者', r.follows && r.follows.ok ? r.follows.subscribers + '人' : '取得失敗') +
+      line('直近の自動投稿枠', r.automation && r.automation.ok ? slots : '取得失敗') +
+      '</div>';
+  }).catch(() => { const box = $('#selfcheck-body'); if (box) box.textContent = '取得失敗'; });
   const codesBtn = $('#codes-gen-btn');
   if (codesBtn) codesBtn.onclick = async () => {
     codesBtn.disabled = true;

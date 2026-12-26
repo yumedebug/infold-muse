@@ -137,3 +137,19 @@ test('checkSourceAlive: localhost / private IPs are held without fetching', asyn
     assert.equal(r.reason, 'invalid_source', u);
   }
 });
+
+// ---- sanitizeText / safeSlice (mojibake regression) ----
+import { sanitizeText, safeSlice } from '../worker/src/features.js';
+test('sanitizeText drops FFFD, controls, lone surrogates; keeps emoji/Japanese', () => {
+  assert.equal(sanitizeText('a�b\u0001c'), 'abc');
+  assert.equal(sanitizeText('絵文字😀OK'), '絵文字😀OK');
+  assert.equal(sanitizeText('x\uD83D'), 'x');
+  assert.equal(sanitizeText('\uDE00y'), 'y');
+});
+test('safeSlice never splits a surrogate pair (article/371 feed case)', () => {
+  const s = 'あ'.repeat(239) + '😀' + 'い'.repeat(10);
+  const out = safeSlice(s, 240);
+  assert.ok(!/[\uFFFD]/.test(out));
+  assert.ok(out.endsWith('😀'));
+  assert.equal([...out].length, 240);
+});

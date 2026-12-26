@@ -113,11 +113,16 @@ export async function handleScheduled(env) {
   // Retry path: claim only when the last attempt is older than the retry window
   if (row.status === 'retrying' || row.status === 'running') {
     const cutoff = new Date(Date.now() - (RETRY_INTERVAL_MINUTES - 5) * 60000).toISOString();
+    // CAS on (status, last_attempt_at): a concurrent tick/manual run that
+    // claimed first changes last_attempt_at, so this update matches 0 rows
+    // and no second generation/push happens. Stale 'running' (crashed
+    // runner) is reclaimable after the same window.
     const claim = await env.DB.prepare(
       `UPDATE automation_state
        SET status = 'running', last_attempt_at = ?, attempt_count = attempt_count + 1, updated_at = ?
-       WHERE date = ? AND status = 'retrying' AND datetime(last_attempt_at) <= datetime(?)`
-    ).bind(nowISO(), nowISO(), key, cutoff).run();
+       WHERE date = ? AND status IN ('retrying', 'running')
+         AND last_attempt_at = ? AND datetime(last_attempt_at) <= datetime(?)`
+    ).bind(nowISO(), nowISO(), key, row.last_attempt_at, cutoff).run();
     if (claim.meta.changes === 0) return { ok: false, reason: 'not claimable yet' };
     return runPipeline(env, key, row.attempt_count + 1);
   }
@@ -182,26 +187,26 @@ async function runPipeline(env, today, attemptCount) {
       await env.DB.prepare(
         `UPDATE automation_state SET status = 'skipped',
            error = 'ai_quota_exceeded: Workers AI無料枠枯渇のためこの枠はスキップ',
-           next_retry_at = NULL, updated_at = ? WHERE date = ?`
-      ).bind(nowISO(), today).run();
+           next_retry_at = NULL, updated_at = ? WHERE date = ? AND status = 'running' AND attempt_count = ?`
+      ).bind(nowISO(), today, attemptCount).run();
       return { ok: false, code: result.reason || 'ai_skipped', skipped: true };
     }
     const articleId = result.articleId;
     await env.DB.prepare(
-      `UPDATE automation_state SET status = 'success', article_id = ?, error = NULL, updated_at = ? WHERE date = ?`
-    ).bind(articleId, nowISO(), today).run();
+      `UPDATE automation_state SET status = 'success', article_id = ?, error = NULL, updated_at = ? WHERE date = ? AND status = 'running' AND attempt_count = ?`
+    ).bind(articleId, nowISO(), today, attemptCount).run();
     return { ok: true, articleId };
   } catch (err) {
     const message = String((err && err.message) || err).slice(0, 500);
     const nextRetry = new Date(Date.now() + RETRY_INTERVAL_MINUTES * 60000).toISOString();
     if (attemptCount >= MAX_ATTEMPTS) {
       await env.DB.prepare(
-        `UPDATE automation_state SET status = 'failed', error = ?, next_retry_at = ?, updated_at = ? WHERE date = ?`
-      ).bind(message, nextRetry, nowISO(), today).run();
+        `UPDATE automation_state SET status = 'failed', error = ?, next_retry_at = ?, updated_at = ? WHERE date = ? AND status = 'running' AND attempt_count = ?`
+      ).bind(message, nextRetry, nowISO(), today, attemptCount).run();
     } else {
       await env.DB.prepare(
-        `UPDATE automation_state SET status = 'retrying', error = ?, next_retry_at = ?, updated_at = ? WHERE date = ?`
-      ).bind(message, nextRetry, nowISO(), today).run();
+        `UPDATE automation_state SET status = 'retrying', error = ?, next_retry_at = ?, updated_at = ? WHERE date = ? AND status = 'running' AND attempt_count = ?`
+      ).bind(message, nextRetry, nowISO(), today, attemptCount).run();
     }
     return { ok: false, code: 'failed', error: message };
   }

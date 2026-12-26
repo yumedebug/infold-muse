@@ -72,7 +72,7 @@ import {
 } from './openrouter.js';
 import {
   checkSourceAlive, recordCorrection, listCorrections,
-  saveFollows, scoreTopic, topicChange,
+  saveFollows, scoreTopic, topicChange, sanitizeText, safeSlice,
 } from './features.js';
 
 const MAX_UPLOAD_BYTES = 5 * 1024 * 1024; // 5 MB
@@ -83,7 +83,7 @@ const SITE_ORIGIN = 'https://infold.f5.si';
 const LEGACY_HOSTS = new Set(['infold.amula.me', 'infold-news.nknk.workers.dev']);
 
 function xmlEscape(value) {
-  return String(value == null ? '' : value)
+  return sanitizeText(value)
     .replace(/&/g, '&amp;')
     .replace(/</g, '&lt;')
     .replace(/>/g, '&gt;')
@@ -95,8 +95,7 @@ function xmlEscape(value) {
 // Article bodies are stored as Markdown (## headings); feeds must not leak
 // the markers, and mojibake (U+FFFD) from older generations is dropped.
 function stripMarkdown(value) {
-  return String(value == null ? '' : value)
-    .replace(/\uFFFD/g, '')
+  return sanitizeText(value)
     .replace(/<[^>]*>/g, ' ')
     .replace(/!\[([^\]]*)\]\([^)]*\)/g, '$1')
     .replace(/\[([^\]]+)\]\([^)]*\)/g, '$1')
@@ -112,16 +111,14 @@ function stripMarkdown(value) {
 }
 
 function textExcerpt(value) {
-  return stripMarkdown(value)
-    .replace(/\s+/g, ' ')
-    .trim()
-    .slice(0, 240);
+  const flat = stripMarkdown(value).replace(/\s+/g, ' ').trim();
+  return safeSlice(flat, 240);
 }
 
 // Minimal, safe Markdown -> HTML for JSON Feed content_html.
 function markdownToHtml(value) {
   const esc = (t) => t.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
-  const inline = (t) => esc(t.replace(/\uFFFD/g, ''))
+  const inline = (t) => esc(sanitizeText(t))
     .replace(/\*\*([^*]+)\*\*/g, '<strong>$1</strong>')
     .replace(/`([^`]+)`/g, '<code>$1</code>');
   return String(value == null ? '' : value)
@@ -524,6 +521,37 @@ async function adminCspReports(env) {
   });
 }
 
+
+/** Admin self-check: read-only aggregates, no personal identifiers.
+ *  Each item fails independently so one missing table hides nothing else. */
+async function adminSelfCheck(env) {
+  const item = async (fn) => {
+    try { return { ok: true, ...(await fn()) }; }
+    catch (err) { return { ok: false, error: String((err && err.message) || err).slice(0, 200) }; }
+  };
+  const count = async (sql) => {
+    const r = await env.DB.prepare(sql).first();
+    return r ? Number(r.c || 0) : 0;
+  };
+  const [csp, corrections, follows, slots] = await Promise.all([
+    item(async () => ({
+      recent_24h: await count("SELECT COUNT(*) AS c FROM csp_reports WHERE datetime(created_at) >= datetime('now','-1 day')"),
+      total: await count('SELECT COUNT(*) AS c FROM csp_reports'),
+    })),
+    item(async () => ({ total: await count('SELECT COUNT(*) AS c FROM article_corrections') })),
+    item(async () => ({
+      subscribers: await count("SELECT COUNT(*) AS c FROM push_follows WHERE keywords != '[]' OR categories != '[]'"),
+    })),
+    item(async () => {
+      const res = await env.DB.prepare(
+        'SELECT date, status, article_id, attempt_count, updated_at FROM automation_state ORDER BY date DESC LIMIT 3'
+      ).all();
+      return { recent: res.results || [] };
+    }),
+  ]);
+  return json({ ok: true, checked_at: new Date().toISOString(), csp, corrections, follows, automation: slots });
+}
+
 const SECURITY_HEADERS = {
   'Strict-Transport-Security': 'max-age=31536000; includeSubDomains',
   'X-Content-Type-Options': 'nosniff',
@@ -917,6 +945,7 @@ async function handleAdmin(request, env, url, path, method) {
   // ---- stats / dashboard ----
   if (method === 'GET' && path === '/api/admin/stats') return adminStats(env);
   if (method === 'GET' && path === '/api/admin/csp-reports') return adminCspReports(env);
+  if (method === 'GET' && path === '/api/admin/self-check') return adminSelfCheck(env);
   if (method === 'GET' && path === '/api/admin/codes') return json({ codes: await listRedeemCodes(env) });
   if (method === 'POST' && path === '/api/admin/codes') {
     const body = await readBodyJson(request);
