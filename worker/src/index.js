@@ -9,7 +9,7 @@
 //   - cron trigger     scheduled()  -> handleScheduled()
 // ============================================================
 
-import { json, clampInt, nowISO, readBodyJson, slugify, isSecureRequest } from './util.js';
+import { json, clampInt, nowISO, readBodyJson, slugify, isSecureRequest, jstNow, jstDateStr } from './util.js';
 import { OG_IMAGES } from './og-images.js';
 import { OGP_PNG_B64, FAVICON_ICO_B64, ICON_PNG_B64 } from './brand-images.js';
 import {
@@ -537,6 +537,7 @@ async function adminSelfCheck(env) {
     item(async () => ({
       recent_24h: await count("SELECT COUNT(*) AS c FROM csp_reports WHERE datetime(created_at) >= datetime('now','-1 day')"),
       total: await count('SELECT COUNT(*) AS c FROM csp_reports'),
+      mode: 'report-only',
     })),
     item(async () => ({ total: await count('SELECT COUNT(*) AS c FROM article_corrections') })),
     item(async () => ({
@@ -544,9 +545,36 @@ async function adminSelfCheck(env) {
     })),
     item(async () => {
       const res = await env.DB.prepare(
-        'SELECT date, status, article_id, attempt_count, updated_at FROM automation_state ORDER BY date DESC LIMIT 3'
+        'SELECT date, status, article_id, error, attempt_count, updated_at FROM automation_state ORDER BY date DESC LIMIT 3'
       ).all();
-      return { recent: res.results || [] };
+      // Today's three slots (08:00/12:00/20:00 JST), read-only.
+      // Legacy plain-date rows count as the 08:00 slot.
+      const now = jstNow();
+      const today = jstDateStr(now);
+      const nowMin = now.getHours() * 60 + now.getMinutes();
+      const slots = [];
+      for (const hour of [8, 12, 20]) {
+        const key = `${today}#${String(hour).padStart(2, '0')}`;
+        let row = await env.DB.prepare(
+          'SELECT date, status, article_id, error, attempt_count, updated_at FROM automation_state WHERE date = ?'
+        ).bind(key).first();
+        if (!row && hour === 8) {
+          row = await env.DB.prepare(
+            'SELECT date, status, article_id, error, attempt_count, updated_at FROM automation_state WHERE date = ?'
+          ).bind(today).first();
+        }
+        const upcoming = nowMin < hour * 60;
+        slots.push({
+          slot: `${String(hour).padStart(2, '0')}:00`,
+          date: today,
+          status: row ? row.status : (upcoming ? 'upcoming' : 'missing'),
+          article_id: row ? row.article_id : null,
+          error: row ? row.error : null,
+          attempt_count: row ? row.attempt_count : null,
+          updated_at: row ? row.updated_at : null,
+        });
+      }
+      return { recent: res.results || [], slots };
     }),
   ]);
   return json({ ok: true, checked_at: new Date().toISOString(), csp, corrections, follows, automation: slots });
@@ -567,6 +595,10 @@ const SECURITY_HEADERS = {
 // (Meax ad API), script-src-elem static.cloudflareinsights.com x4 (Cloudflare
 // Web Analytics beacon), script-src example.invalid x1 (test). The two real
 // hosts are now allowlisted below; still Report-Only, not enforced.
+// 2026-12-27 enforce judgement: the admin aggregation could not be
+// confirmed from an unauthenticated check (401), so unknown violations
+// after 2026-12-25 cannot be excluded. Keep Report-Only with reporting
+// until the aggregate shows zero / known-host-only violations.
 const CSP_REPORT_ONLY = [
   "default-src 'self'",
   "script-src 'self' 'unsafe-inline' https://ar-cdn.net https://maa-sdk.dstk.jp https://static.cloudflareinsights.com",
