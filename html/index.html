@@ -3439,6 +3439,7 @@ const LUCIDE_PATHS = {
   "share-2": "<circle cx=\"18\" cy=\"5\" r=\"3\" /> <circle cx=\"6\" cy=\"12\" r=\"3\" /> <circle cx=\"18\" cy=\"19\" r=\"3\" /> <line x1=\"8.59\" x2=\"15.42\" y1=\"13.51\" y2=\"17.49\" /> <line x1=\"15.41\" x2=\"8.59\" y1=\"6.51\" y2=\"10.49\" />",
   "link": "<path d=\"M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71\" /> <path d=\"M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71\" />",
   "copy": "<rect width=\"14\" height=\"14\" x=\"8\" y=\"8\" rx=\"2\" ry=\"2\" /> <path d=\"M4 16c-1.1 0-2-.9-2-2V4c0-1.1.9-2 2-2h10c1.1 0 2 .9 2 2\" />",
+  "upload": "<path d=\"M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4\" /> <path d=\"m17 8-5-5-5 5\" /> <path d=\"M12 3v12\" />",
   "bookmark": "<path d=\"m19 21-7-4-7 4V5a2 2 0 0 1 2-2h10a2 2 0 0 1 2 2v16z\" />",
 };
 
@@ -3598,6 +3599,16 @@ const I18N = {
     'bookmarks.add': 'ブックマーク',
     'bookmarks.saved': 'ブックマークしました',
     'bookmarks.removed': 'ブックマークを解除しました',
+    'settings.export': '設定を書き出す',
+    'settings.import': '設定を読み込む',
+    'settings.desc': 'ブックマーク・フォロー・テーマ設定をJSONで持ち運べます。ログイン情報や通知の購読情報は含まれません。',
+    'settings.exported': '設定を書き出しました',
+    'settings.imported': '設定を読み込みました',
+    'settings.importInvalid': '読み込めませんでした。INFOLDの設定JSONを選んでください',
+    'settings.importTitle': '設定の読み込み',
+    'settings.importMsg': '既存の設定があります。統合しますか、それとも上書きしますか？',
+    'settings.merge': '統合する',
+    'settings.overwrite': '上書きする',
     'home.latestNews': 'Latest News',
     'home.latestNewsDesc': 'INFOLDが選ぶ、いま読むべきテクノロジーニュース。',
     'home.featuredStories': '注目ニュース',
@@ -3990,6 +4001,16 @@ const I18N = {
     'bookmarks.add': 'Bookmark',
     'bookmarks.saved': 'Bookmarked',
     'bookmarks.removed': 'Bookmark removed',
+    'settings.export': 'Export settings',
+    'settings.import': 'Import settings',
+    'settings.desc': 'Move bookmarks, follows and theme as JSON. Login and push subscription data are not included.',
+    'settings.exported': 'Settings exported',
+    'settings.imported': 'Settings imported',
+    'settings.importInvalid': 'Could not import. Choose an INFOLD settings JSON file.',
+    'settings.importTitle': 'Import settings',
+    'settings.importMsg': 'Existing settings found. Merge them, or overwrite?',
+    'settings.merge': 'Merge',
+    'settings.overwrite': 'Overwrite',
     'home.latestNews': 'Latest News',
     'home.latestNewsDesc': 'The technology stories INFOLD recommends reading now.',
     'home.featuredStories': 'Featured Stories',
@@ -4766,6 +4787,105 @@ function bookmarkBtn(a, inline) {
     '" data-bookmark="' + data + '" aria-pressed="' + active + '" aria-label="' + esc(t('bookmarks.add')) +
     '" title="' + esc(t('bookmarks.add')) + '">' + icon('bookmark', inline ? 14 : 16) +
     (inline ? '<span>' + esc(t('bookmarks.add')) + '</span>' : '') + '</button>';
+}
+
+/* ---------------- reader settings export / import ----------------
+   Bookmarks + follows + theme only. Never login, push subscription
+   endpoints, or point balances (they are not read here at all). */
+function exportReaderSettings() {
+  const data = {
+    type: 'infold-reader-settings', version: 1,
+    exported_at: new Date().toISOString(),
+    bookmarks: loadBookmarks().slice(0, 200),
+    follows: readFollows(),
+    theme: state.theme === 'light' ? 'light' : 'dark',
+    lang: state.lang === 'en' ? 'en' : 'ja',
+  };
+  const blob = new Blob([JSON.stringify(data, null, 2)], { type: 'application/json' });
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(blob);
+  a.download = 'infold-settings-' + new Date().toISOString().slice(0, 10) + '.json';
+  document.body.appendChild(a); a.click(); a.remove();
+  setTimeout(() => URL.revokeObjectURL(a.href), 4000);
+  toast(t('settings.exported'), 'success');
+}
+function sanitizeImportedSettings(raw) {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return null;
+  if (raw.type !== 'infold-reader-settings' || Number(raw.version) !== 1) return null;
+  if (!Array.isArray(raw.bookmarks) || !raw.follows || typeof raw.follows !== 'object') return null;
+  const str = (v, n) => String(v == null ? '' : v).slice(0, n);
+  const seen = new Set(); const bookmarks = [];
+  for (const b of raw.bookmarks) {
+    const id = Number(b && b.id);
+    if (!Number.isInteger(id) || id <= 0 || seen.has(id)) continue;
+    seen.add(id);
+    bookmarks.push({ id, title: str(b.title, 300), description: str(b.description, 600),
+      thumbnail: str(b.thumbnail, 1000), category: str(b.category, 60) || 'other',
+      source_name: str(b.source_name, 120), published_at: str(b.published_at, 60),
+      saved_at: str(b.saved_at, 60) });
+    if (bookmarks.length >= 200) break;
+  }
+  const list = (v, max, len) => Array.isArray(v)
+    ? [...new Set(v.map((x) => str(x, len).trim()).filter(Boolean))].slice(0, max) : null;
+  const keywords = list(raw.follows.keywords, 50, 60);
+  const categories = list(raw.follows.categories, 30, 60);
+  if (!keywords || !categories) return null;
+  if (raw.theme != null && raw.theme !== 'dark' && raw.theme !== 'light') return null;
+  if (raw.lang != null && raw.lang !== 'ja' && raw.lang !== 'en') return null;
+  return { bookmarks, follows: { keywords, categories }, theme: raw.theme || null, lang: raw.lang || null };
+}
+function importChoiceDialog() {
+  return new Promise((resolve) => {
+    const root = $('#modal-root');
+    root.innerHTML = '<div class="modal-backdrop" data-modal-close><div class="modal" role="dialog" aria-modal="true" aria-label="' + esc(t('settings.importTitle')) + '">' +
+      '<h3 class="modal-title">' + esc(t('settings.importTitle')) + '</h3>' +
+      '<p class="modal-message">' + esc(t('settings.importMsg')) + '</p>' +
+      '<div class="modal-actions">' +
+      '<button class="btn btn-ghost" data-choice="cancel">' + esc(t('common.cancel')) + '</button>' +
+      '<button class="btn btn-ghost" data-choice="overwrite">' + esc(t('settings.overwrite')) + '</button>' +
+      '<button class="btn btn-primary" data-choice="merge">' + esc(t('settings.merge')) + '</button>' +
+      '</div></div></div>';
+    root.classList.add('open');
+    const close = (v) => { root.classList.remove('open'); root.innerHTML = ''; resolve(v); };
+    root.querySelectorAll('[data-choice]').forEach((b) => { b.onclick = () => close(b.getAttribute('data-choice')); });
+    $('[data-modal-close]', root).onclick = (e) => { if (e.target === e.currentTarget) close('cancel'); };
+  });
+}
+async function importReaderSettings(file) {
+  let data = null;
+  try {
+    if (!file || file.size > 1024 * 1024) throw new Error('size');
+    data = sanitizeImportedSettings(JSON.parse(await file.text()));
+  } catch (_) { data = null; }
+  if (!data) { toast(t('settings.importInvalid'), 'error'); return; }
+  const curBm = loadBookmarks(); const curFollows = readFollows();
+  const hasExisting = curBm.length > 0 || curFollows.keywords.length > 0 || curFollows.categories.length > 0;
+  let mode = 'overwrite';
+  if (hasExisting) {
+    mode = await importChoiceDialog();
+    if (mode === 'cancel') return;
+  }
+  let bookmarks = data.bookmarks; let follows = data.follows;
+  if (mode === 'merge') {
+    const seen = new Set(); bookmarks = [];
+    for (const b of [...data.bookmarks, ...curBm]) {
+      const id = Number(b.id);
+      if (!id || seen.has(id)) continue;
+      seen.add(id); bookmarks.push(b);
+      if (bookmarks.length >= 200) break;
+    }
+    follows = {
+      keywords: [...new Set([...data.follows.keywords, ...curFollows.keywords])].slice(0, 50),
+      categories: [...new Set([...data.follows.categories, ...curFollows.categories])].slice(0, 30),
+    };
+  }
+  try { localStorage.setItem(BOOKMARKS_KEY, JSON.stringify(bookmarks.slice(0, 200))); } catch (_) {}
+  writeFollows(follows);
+  try { await syncFollows(follows); } catch (_) {}
+  if (data.theme) setTheme(data.theme, true);
+  if (data.lang && data.lang !== state.lang) setLang(data.lang);
+  toast(t('settings.imported'), 'success');
+  render();
 }
 /* カード用の読了時間ラベル（本文が無い一覧APIでは content_length を使う） */
 function readingLabel(a) {
@@ -5640,10 +5760,23 @@ function renderBookmarks(app) {
   <div class="container page-enter" style="padding-top:30px">
     <div class="section-head"><h1 class="section-title">${esc(t('bookmarks.title'))}</h1></div>
     <p style="color:var(--muted)">${esc(t('bookmarks.desc'))}</p>
+    <div class="panel" style="margin-top:18px"><div class="panel-head"><h2>${esc(t('settings.export'))} / ${esc(t('settings.import'))}</h2></div>
+      <p class="small" style="color:var(--muted)">${esc(t('settings.desc'))}</p>
+      <div class="panel-actions">
+        <button class="btn btn-ghost btn-sm" id="settings-export-btn">${icon('download', 14)} ${esc(t('settings.export'))}</button>
+        <button class="btn btn-ghost btn-sm" id="settings-import-btn">${icon('upload', 14)} ${esc(t('settings.import'))}</button>
+        <input type="file" id="settings-import-file" accept="application/json,.json" hidden>
+      </div></div>
     ${list.length
       ? '<div class="grid auto-grid" style="margin-top:18px">' + list.map((a) => articleCard(a)).join('') + '</div>'
       : '<div style="margin-top:18px">' + stateBox(icon('bookmark'), t('bookmarks.empty'), '') + '</div>'}
   </div>`;
+  const exBtn = $('#settings-export-btn', app);
+  if (exBtn) exBtn.onclick = exportReaderSettings;
+  const fileInput = $('#settings-import-file', app);
+  const imBtn = $('#settings-import-btn', app);
+  if (imBtn && fileInput) imBtn.onclick = () => fileInput.click();
+  if (fileInput) fileInput.onchange = () => { importReaderSettings(fileInput.files && fileInput.files[0]); fileInput.value = ''; };
 }
 /* 閲覧数カウント: 同一セッション内では1回だけ送る（サーバー側でも30分抑制） */
 function pingArticleView(id) {
@@ -6550,6 +6683,9 @@ async function renderAdminDashboard(app, user) {
     '<div class="panel" id="codes-panel"><div class="panel-head"><h2>当選コード（1週間広告なし）</h2></div>' +
       '<div class="panel-actions"><button class="btn btn-ghost btn-sm" id="codes-gen-btn">コードを3個発行</button></div>' +
       '<div id="codes-list" class="small"></div></div>',
+    '<div class="panel" id="backup-panel"><div class="panel-head"><h2>バックアップ</h2></div>' +
+      '<p class="small" style="color:var(--muted)">記事・カテゴリ・サイト設定をJSONで書き出します。secret・読者認証情報・Push購読・ポイント残高は含まれません。</p>' +
+      '<div class="panel-actions"><button class="btn btn-ghost btn-sm" id="backup-btn">バックアップJSONをダウンロード</button></div></div>',
     '<div class="panel" id="selfcheck-panel"><div class="panel-head"><h2>セルフチェック</h2></div><div id="selfcheck-body"><div class="skeleton sk-line w90"></div></div></div>',
     '<div class="panel" id="auto-panel"><div class="panel-head"><h2>' + esc(t('admin.automationCard')) + '</h2></div><div id="auto-body"><div class="skeleton sk-line w90"></div><div class="skeleton sk-line w60" style="margin-top:10px"></div></div></div>',
     '<div class="panel" id="views-panel"><div class="panel-head"><h2>閲覧数Top10</h2></div><div id="views-body"><div class="skeleton sk-line w90"></div></div></div>',
@@ -6580,8 +6716,29 @@ async function renderAdminDashboard(app, user) {
       line('訂正履歴', r.corrections && r.corrections.ok ? r.corrections.total + '件' : '取得失敗') +
       line('フォロー設定済み購読者', r.follows && r.follows.ok ? r.follows.subscribers + '人' : '取得失敗') +
       (r.automation && r.automation.ok && slotHtml ? slotHtml : line('直近の自動投稿枠', r.automation && r.automation.ok ? slots : '取得失敗')) +
+      (r.candidates && r.candidates.ok
+        ? line('候補プール残量', r.candidates.total + '件' + (r.candidates.low ? '（警告: 3件未満）' : '')) +
+          line('候補プール内訳', Object.entries(r.candidates.by_source || {}).map(([k, v]) => k + ' ' + v).join(' / ')) +
+          line('候補プール直近同期', r.candidates.last_synced_at ? fmtTime(r.candidates.last_synced_at) : 'なし')
+        : line('候補プール残量', '取得失敗')) +
       '</div>';
   }).catch(() => { const box = $('#selfcheck-body'); if (box) box.textContent = '取得失敗'; });
+  const backupBtn = $('#backup-btn');
+  if (backupBtn) backupBtn.onclick = async () => {
+    backupBtn.disabled = true;
+    try {
+      const res = await fetch('/api/admin/backup', { credentials: 'include', headers: { 'X-Requested-With': 'XMLHttpRequest' } });
+      if (!res.ok) throw new Error('backup ' + res.status);
+      const blob = await res.blob();
+      const a = document.createElement('a');
+      a.href = URL.createObjectURL(blob);
+      a.download = 'infold-backup-' + new Date().toISOString().slice(0, 10) + '.json';
+      document.body.appendChild(a); a.click(); a.remove();
+      setTimeout(() => URL.revokeObjectURL(a.href), 4000);
+      toast('バックアップをダウンロードしました', 'success');
+    } catch (_) { toast(t('toast.error'), 'error'); }
+    finally { backupBtn.disabled = false; }
+  };
   const codesBtn = $('#codes-gen-btn');
   if (codesBtn) codesBtn.onclick = async () => {
     codesBtn.disabled = true;
