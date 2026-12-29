@@ -3609,7 +3609,9 @@ const I18N = {
     'settings.importTitle': '設定の読み込み',
     'settings.importMsg': '既存の設定（テーマ・言語を含む）があります。統合しますか、それとも上書きしますか？',
     'settings.importSaveFailed': '保存できませんでした。ブラウザの空き容量を確認してください',
-    'settings.importTruncated': '読み込みました（上限を超えた分は取り込まれていません）',
+    'settings.importTruncated': '読み込みました（上限を超えた{n}件は取り込まれていません）',
+    'settings.importSyncFailed': '読み込みました（このブラウザには保存済みですが、サーバーへの同期に失敗しました）',
+    'settings.importTruncatedSyncFailed': '読み込みました（上限を超えた{n}件は取り込まれていません。このブラウザには保存済みですが、サーバーへの同期に失敗しました）',
     'settings.merge': '統合する',
     'settings.overwrite': '上書きする',
     'home.latestNews': 'Latest News',
@@ -3745,6 +3747,8 @@ const I18N = {
     'notifications.followKeywords': 'キーワード（カンマ区切り）',
     'notifications.followSave': 'フォローを保存',
     'notifications.followSaved': 'フォローを保存しました',
+    'notifications.followSyncFailed': 'このブラウザには保存しましたが、サーバーへの同期に失敗しました',
+    'notifications.followSaveFailed': '保存できませんでした。ブラウザの空き容量を確認してください',
     'article.linkLoading': 'リンク情報を取得中…',
     'notfound.title': 'ページが見つかりません',
     'notfound.desc': 'お探しのページは存在しないか、移動しました。',
@@ -4013,7 +4017,9 @@ const I18N = {
     'settings.importTitle': 'Import settings',
     'settings.importMsg': 'Existing settings (including theme and language) found. Merge them, or overwrite?',
     'settings.importSaveFailed': 'Could not save. Check browser storage space.',
-    'settings.importTruncated': 'Imported (items over the limit were not included)',
+    'settings.importTruncated': 'Imported ({n} items over the limit were not included)',
+    'settings.importSyncFailed': 'Imported (saved in this browser, but server sync failed)',
+    'settings.importTruncatedSyncFailed': 'Imported ({n} items over the limit were not included; saved in this browser, but server sync failed)',
     'settings.merge': 'Merge',
     'settings.overwrite': 'Overwrite',
     'home.latestNews': 'Latest News',
@@ -4149,6 +4155,8 @@ const I18N = {
     'notifications.followKeywords': 'Keywords (comma separated)',
     'notifications.followSave': 'Save follows',
     'notifications.followSaved': 'Follows saved',
+    'notifications.followSyncFailed': 'Saved in this browser, but server sync failed',
+    'notifications.followSaveFailed': 'Could not save. Check browser storage space.',
     'article.linkLoading': 'Loading link preview…',
     'notfound.title': 'Page not found',
     'notfound.desc': 'The page you are looking for does not exist or has been moved.',
@@ -4828,28 +4836,58 @@ function sanitizeImportedSettings(raw) {
     return knownCats.has(c) ? c : 'other';
   };
   const seen = new Set(); const bookmarks = [];
+  // Count valid items dropped only because of a limit, so both merge
+  // and overwrite imports can tell the user how many were left out.
+  // Invalid entries and duplicates inside the file do not count.
+  let truncatedCount = 0;
   for (const b of raw.bookmarks) {
     const id = Number(b && b.id);
     if (!Number.isInteger(id) || id <= 0 || seen.has(id)) continue;
     seen.add(id);
+    if (bookmarks.length >= 200) { truncatedCount += 1; continue; }
     bookmarks.push({ id, title: str(b.title, 300), description: str(b.description, 600),
       thumbnail: str(b.thumbnail, 1000), category: catSlug(b.category),
       source_name: str(b.source_name, 120), published_at: str(b.published_at, 60),
       saved_at: str(b.saved_at, 60) });
-    if (bookmarks.length >= 200) break;
   }
   // Same limits as the server-side normalizeFollows (20 each, 50 chars),
   // so imported follows are not silently trimmed again on sync.
-  const list = (v, max, len) => Array.isArray(v)
-    ? [...new Set(v.map((x) => str(x, len).trim()).filter(Boolean))].slice(0, max) : null;
-  const keywords = list(raw.follows.keywords, 20, 50);
-  const rawCats = list(raw.follows.categories, 100, 50);
-  if (!keywords || !rawCats) return null;
-  const categories = [...new Set(rawCats.map((c) => c.toLowerCase())
-    .filter((c) => /^[a-z0-9_-]+$/.test(c)))].slice(0, 20);
+  const list = (v, len) => Array.isArray(v)
+    ? [...new Set(v.map((x) => str(x, len).trim()).filter(Boolean))] : null;
+  const allKeywords = list(raw.follows.keywords, 50);
+  const rawCats = list(raw.follows.categories, 50);
+  if (!allKeywords || !rawCats) return null;
+  const allCategories = [...new Set(rawCats.map((c) => c.toLowerCase())
+    .filter((c) => /^[a-z0-9_-]+$/.test(c)))];
+  truncatedCount += Math.max(0, allKeywords.length - 20)
+    + Math.max(0, allCategories.length - 20);
+  const keywords = allKeywords.slice(0, 20);
+  const categories = allCategories.slice(0, 20);
   if (raw.theme != null && raw.theme !== 'dark' && raw.theme !== 'light') return null;
   if (raw.lang != null && raw.lang !== 'ja' && raw.lang !== 'en') return null;
-  return { bookmarks, follows: { keywords, categories }, theme: raw.theme || null, lang: raw.lang || null };
+  return { bookmarks, follows: { keywords, categories }, theme: raw.theme || null,
+    lang: raw.lang || null, truncatedCount };
+}
+function mergeImportedSettings(curBm, curFollows, data) {
+  // Existing bookmarks win on duplicate ids: an import must not replace
+  // metadata the reader already has with the file's copy.
+  const seen = new Set(); const mergedBm = [];
+  for (const b of [...curBm, ...data.bookmarks]) {
+    const id = Number(b.id);
+    if (!id || seen.has(id)) continue;
+    seen.add(id); mergedBm.push(b);
+  }
+  const mergedKw = [...new Set([...data.follows.keywords, ...curFollows.keywords])];
+  const mergedCat = [...new Set([...data.follows.categories, ...curFollows.categories])];
+  const truncatedCount = (data.truncatedCount || 0)
+    + Math.max(0, mergedBm.length - 200)
+    + Math.max(0, mergedKw.length - 20)
+    + Math.max(0, mergedCat.length - 20);
+  return {
+    bookmarks: mergedBm.slice(0, 200),
+    follows: { keywords: mergedKw.slice(0, 20), categories: mergedCat.slice(0, 20) },
+    truncatedCount,
+  };
 }
 function importChoiceDialog() {
   return new Promise((resolve) => {
@@ -4883,20 +4921,13 @@ async function importReaderSettings(file) {
     mode = await importChoiceDialog();
     if (mode === 'cancel') return;
   }
-  let bookmarks = data.bookmarks; let follows = data.follows; let truncated = false;
+  let bookmarks = data.bookmarks; let follows = data.follows;
+  // Overwrite also reports items the file itself had over the limits.
+  let truncatedCount = data.truncatedCount || 0;
   if (mode === 'merge') {
-    const seen = new Set(); const mergedBm = [];
-    for (const b of [...data.bookmarks, ...curBm]) {
-      const id = Number(b.id);
-      if (!id || seen.has(id)) continue;
-      seen.add(id); mergedBm.push(b);
-    }
-    truncated = mergedBm.length > 200;
-    bookmarks = mergedBm.slice(0, 200);
-    const mergedKw = [...new Set([...data.follows.keywords, ...curFollows.keywords])];
-    const mergedCat = [...new Set([...data.follows.categories, ...curFollows.categories])];
-    truncated = truncated || mergedKw.length > 20 || mergedCat.length > 20;
-    follows = { keywords: mergedKw.slice(0, 20), categories: mergedCat.slice(0, 20) };
+    const merged = mergeImportedSettings(curBm, curFollows, data);
+    bookmarks = merged.bookmarks; follows = merged.follows;
+    truncatedCount = merged.truncatedCount;
   }
   let saved = true;
   try { localStorage.setItem(BOOKMARKS_KEY, JSON.stringify(bookmarks.slice(0, 200))); } catch (_) { saved = false; }
@@ -4905,10 +4936,18 @@ async function importReaderSettings(file) {
     try { localStorage.setItem(BOOKMARKS_KEY, JSON.stringify(curBm)); } catch (_) {}
   }
   if (!saved) { toast(t('settings.importSaveFailed'), 'error'); return; }
-  try { await syncFollows(follows); } catch (_) {}
+  // Local save is done at this point; a server sync failure must not be
+  // reported as a plain success.
+  let syncFailed = false;
+  try { await syncFollows(follows); } catch (_) { syncFailed = true; }
   if (data.theme) setTheme(data.theme, true);
   if (data.lang && data.lang !== state.lang) setLang(data.lang);
-  toast(t(truncated ? 'settings.importTruncated' : 'settings.imported'), truncated ? 'info' : 'success');
+  if (syncFailed && truncatedCount > 0)
+    toast(t('settings.importTruncatedSyncFailed', { n: truncatedCount }), 'info');
+  else if (syncFailed) toast(t('settings.importSyncFailed'), 'info');
+  else if (truncatedCount > 0)
+    toast(t('settings.importTruncated', { n: truncatedCount }), 'info');
+  else toast(t('settings.imported'), 'success');
   render();
 }
 /* カード用の読了時間ラベル（本文が無い一覧APIでは content_length を使う） */
@@ -5979,7 +6018,7 @@ function writeFollows(follows) {
   try { localStorage.setItem(FOLLOWS_KEY, JSON.stringify(follows)); return true; } catch (_) { return false; }
 }
 async function syncFollows(follows) {
-  writeFollows(follows);
+  if (!writeFollows(follows)) throw new Error('local_save_failed');
   const sub = await getPushSubscription();
   const payload = sub && typeof sub.toJSON === 'function' ? sub.toJSON() : null;
   if (payload && payload.endpoint) {
@@ -6129,7 +6168,14 @@ async function renderNotifications(app) {
           .map((btn) => btn.getAttribute('data-follow-cat'));
         await syncFollows({ keywords, categories });
         toast(t('notifications.followSaved'), 'success');
-      } catch (_) { toast(t('toast.error'), 'error'); }
+      } catch (err) {
+        // syncFollows saves locally first, so only a local_save_failed
+        // error means nothing was saved; anything else is a server
+        // sync failure with the local copy intact.
+        if (err && err.message === 'local_save_failed')
+          toast(t('notifications.followSaveFailed'), 'error');
+        else toast(t('notifications.followSyncFailed'), 'info');
+      }
       finally { followSave.disabled = false; }
     };
   }

@@ -584,9 +584,8 @@ async function adminSelfCheck(env) {
       const rows = await listSelectableCandidates(env);
       const by_source = { GIGAZINE: 0, GIZMODO: 0, ITFIS: 0, OpenAI: 0, 'Google News': 0, other: 0 };
       for (const row of rows) by_source[candidateSourceBucket(row.source_name, row.source_url)] += 1;
-      const sync = await env.DB.prepare(
-        'SELECT MAX(COALESCE(updated_at, created_at)) AS synced_at FROM ai_news_items'
-      ).first().catch(() => null);
+      const sync = await env.DB.prepare(CANDIDATE_LAST_SYNCED_SQL)
+        .first().catch(() => null);
       return {
         total: rows.length, selectable: true, by_source,
         last_synced_at: sync ? sync.synced_at : null, low: rows.length < 3,
@@ -595,6 +594,17 @@ async function adminSelfCheck(env) {
   ]);
   return json({ ok: true, checked_at: new Date().toISOString(), csp, corrections, follows, automation: slots, candidates });
 }
+
+/** Latest candidate-pool sync time. Rows mix ISO strings
+ *  (2026-12-29T01:02:03.000Z, written by the worker) with SQLite
+ *  datetime('now') defaults (2026-12-29 01:02:03), and a raw MAX()
+ *  string comparison ranks every 'T' form above every space form on
+ *  the same day regardless of the actual time. datetime() normalizes
+ *  both to UTC before MAX, and strftime returns one ISO form with Z
+ *  so the browser does not parse it as local time. */
+export const CANDIDATE_LAST_SYNCED_SQL =
+  "SELECT strftime('%Y-%m-%dT%H:%M:%fZ', MAX(datetime(COALESCE(updated_at, created_at))))"
+  + ' AS synced_at FROM ai_news_items';
 
 /** Bucket a candidate into the five known feeds (+ other). Google News
  *  items carry the publisher name in source_name, so the redirect URL
@@ -699,7 +709,10 @@ export async function adminBackup(env, url) {
       },
     });
   } catch (err) {
-    return json({ ok: false, error: 'backup_failed', detail: String((err && err.message) || err).slice(0, 200) }, 500);
+    // Keep the DB error in the server log only; the response stays a
+    // generic failure even though this endpoint is admin-only.
+    console.error('adminBackup failed:', err);
+    return json({ ok: false, error: 'backup_failed' }, 500);
   }
 }
 

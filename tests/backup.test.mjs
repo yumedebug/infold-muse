@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import {
   candidateSourceBucket, isExportableSettingKey, chunkArray, adminBackup,
+  CANDIDATE_LAST_SYNCED_SQL,
 } from '../worker/src/index.js';
 
 test('candidateSourceBucket maps known feeds', () => {
@@ -87,6 +88,17 @@ test('adminBackup fails explicitly instead of returning partial data', async () 
   const body = await res.json();
   assert.equal(body.ok, false);
   assert.equal(body.error, 'backup_failed');
+  // DB error text stays in the server log, not in the response.
+  assert.equal(body.detail, undefined);
+  assert.ok(!JSON.stringify(body).includes('boom'));
+});
+
+test('last_synced_at normalizes mixed timestamp formats before MAX', () => {
+  // ISO 'T...Z' rows and SQLite 'YYYY-MM-DD HH:MM:SS' rows must be
+  // compared as times, not strings, and returned in one ISO form.
+  assert.ok(CANDIDATE_LAST_SYNCED_SQL.includes(
+    'MAX(datetime(COALESCE(updated_at, created_at)))'));
+  assert.ok(CANDIDATE_LAST_SYNCED_SQL.includes("strftime('%Y-%m-%dT%H:%M:%fZ'"));
 });
 
 const html = readFileSync(new URL('../html/index.html', import.meta.url), 'utf8');
@@ -96,15 +108,20 @@ test('no category is embedded into an inline onerror handler', () => {
   assert.ok(html.includes('data-img-cat='));
 });
 
-function loadSanitize() {
+function loadImportHelpers() {
   const start = html.indexOf('function sanitizeImportedSettings(raw) {');
   const end = html.indexOf('function importChoiceDialog() {');
   assert.ok(start >= 0 && end > start);
   const code = html.slice(start, end);
   const CATEGORY_FALLBACK_NAMES = { ai: [], it: [], other: [] };
   const state = { categories: [{ slug: 'ai' }, { slug: 'custom-cat' }] };
-  return new Function('CATEGORY_FALLBACK_NAMES', 'state', code + '; return sanitizeImportedSettings;')(
+  return new Function('CATEGORY_FALLBACK_NAMES', 'state',
+    code + '; return { sanitizeImportedSettings, mergeImportedSettings };')(
     CATEGORY_FALLBACK_NAMES, state);
+}
+
+function loadSanitize() {
+  return loadImportHelpers().sanitizeImportedSettings;
 }
 
 test('sanitizeImportedSettings allowlists bookmark category (XSS payload)', () => {
@@ -134,4 +151,79 @@ test('sanitizeImportedSettings matches server follow limits and lowercases categ
   assert.equal(out.follows.categories.length, 20);
   assert.deepEqual(out.follows.categories.slice(0, 2), ['ai', 'web']);
   assert.ok(!out.follows.categories.some((c) => c.includes("'")));
+});
+
+test('sanitizeImportedSettings counts items over the limit (overwrite notice)', () => {
+  const sanitize = loadSanitize();
+  const out = sanitize({
+    type: 'infold-reader-settings', version: 1,
+    bookmarks: [
+      ...Array.from({ length: 205 }, (_, i) => ({ id: i + 1, title: 't' + i })),
+      { id: 1, title: 'duplicate does not count' },
+      { id: -3, title: 'invalid does not count' },
+    ],
+    follows: {
+      keywords: Array.from({ length: 25 }, (_, i) => 'k' + i),
+      categories: Array.from({ length: 23 }, (_, i) => 'c' + i),
+    },
+  });
+  assert.equal(out.bookmarks.length, 200);
+  assert.equal(out.follows.keywords.length, 20);
+  assert.equal(out.follows.categories.length, 20);
+  assert.equal(out.truncatedCount, 5 + 5 + 3);
+});
+
+test('mergeImportedSettings keeps existing bookmark metadata and counts drops', () => {
+  const { mergeImportedSettings } = loadImportHelpers();
+  const curBm = [{ id: 1, title: 'existing' }, { id: 2, title: 'keep' }];
+  const data = {
+    bookmarks: [{ id: 1, title: 'imported copy' }, { id: 3, title: 'new' }],
+    follows: { keywords: ['a'], categories: [] },
+    truncatedCount: 4,
+  };
+  const merged = mergeImportedSettings(curBm, { keywords: ['b'], categories: [] }, data);
+  assert.deepEqual(merged.bookmarks.map((b) => b.title), ['existing', 'keep', 'new']);
+  assert.equal(merged.truncatedCount, 4);
+
+  const many = mergeImportedSettings(
+    Array.from({ length: 199 }, (_, i) => ({ id: i + 1, title: 'cur' + i })),
+    { keywords: [], categories: [] },
+    { bookmarks: [{ id: 1000 }, { id: 1001 }, { id: 1002 }],
+      follows: { keywords: [], categories: [] }, truncatedCount: 0 });
+  assert.equal(many.bookmarks.length, 200);
+  assert.equal(many.truncatedCount, 2);
+});
+
+test('import reports truncation count and server sync failure separately', () => {
+  for (const key of ['settings.importTruncated', 'settings.importSyncFailed',
+    'settings.importTruncatedSyncFailed', 'notifications.followSyncFailed'])
+    assert.ok(html.includes("'" + key + "':"), key);
+  assert.ok(html.includes("t('settings.importTruncated', { n: truncatedCount })"));
+  assert.ok(html.includes("t('settings.importTruncatedSyncFailed', { n: truncatedCount })"));
+  assert.ok(html.includes('let syncFailed = false;'));
+  assert.ok(html.includes('catch (_) { syncFailed = true; }'));
+});
+
+test('syncFollows rejects on server failure and on local save failure', async () => {
+  const start = html.indexOf('async function syncFollows(follows) {');
+  const end = html.indexOf('function noticeListItems(');
+  assert.ok(start >= 0 && end > start);
+  const code = html.slice(start, end);
+  const load = (writeFollows, getPushSubscription, api) =>
+    new Function('writeFollows', 'getPushSubscription', 'api',
+      code + '; return syncFollows;')(writeFollows, getPushSubscription, api);
+  const follows = { keywords: ['a'], categories: [] };
+
+  const serverFails = load(() => true,
+    async () => ({ toJSON: () => ({ endpoint: 'https://push.example/x' }) }),
+    { post: async () => { throw new Error('HTTP 500'); } });
+  await assert.rejects(serverFails(follows), /HTTP 500/);
+
+  const localFails = load(() => false, async () => null, { post: async () => {} });
+  await assert.rejects(localFails(follows), /local_save_failed/);
+
+  // No push subscription means there is nothing to sync, not a failure.
+  const noSub = load(() => true, async () => null,
+    { post: async () => { throw new Error('must not be called'); } });
+  await noSub(follows);
 });
