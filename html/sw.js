@@ -13,7 +13,9 @@
    この CACHE_NAME のバージョン番号を上げて古いキャッシュを無効化する。
    ============================================================ */
 
-const CACHE_NAME = 'infold-shell-v5';
+const CACHE_NAME = 'infold-shell-v6';
+const ARTICLE_CACHE = 'infold-articles-v1';
+const ARTICLE_CACHE_LIMIT = 30;
 const SHELL_URLS = ['/', '/manifest.json', '/icons/icon-192.png', '/icons/icon-512.png'];
 
 self.addEventListener('install', (event) => {
@@ -32,64 +34,99 @@ self.addEventListener('activate', (event) => {
     caches
       .keys()
       .then((keys) =>
-        Promise.all(keys.filter((k) => k !== CACHE_NAME).map((k) => caches.delete(k)))
+        Promise.all(keys.filter((k) => k !== CACHE_NAME && k !== ARTICLE_CACHE).map((k) => caches.delete(k)))
       )
       .then(() => self.clients.claim())
   );
 });
 
+function isCacheableArticleApi(url) {
+  return url.pathname === '/api/articles' || /^\/api\/articles\/\d+$/.test(url.pathname);
+}
+function isNeverCache(url) {
+  return url.pathname === '/admin' || url.pathname.startsWith('/admin/') ||
+    url.pathname.startsWith('/api/admin/') || url.pathname.startsWith('/api/auth/') ||
+    url.pathname.startsWith('/api/reader/') || url.pathname.startsWith('/api/billing/') ||
+    url.pathname.startsWith('/api/points/') || url.pathname === '/account' ||
+    url.pathname === '/points';
+}
+async function trimArticleCache(cache) {
+  const keys = await cache.keys();
+  const articleKeys = keys.filter((r) => {
+    try { const u = new URL(r.url); return u.pathname.startsWith('/article/') || /^\/api\/articles\/\d+$/.test(u.pathname); }
+    catch (_) { return false; }
+  });
+  for (const req of articleKeys.slice(0, Math.max(0, articleKeys.length - ARTICLE_CACHE_LIMIT))) {
+    await cache.delete(req);
+  }
+}
+function offlinePage() {
+  const ja = String((self.navigator && self.navigator.language) || 'ja').toLowerCase().startsWith('ja');
+  const title = ja ? 'オフラインです' : 'You are offline';
+  const body = ja ? '接続が回復したら再読み込みしてください。保存済みの記事は一覧から開けます。'
+    : 'Reconnect and reload. Saved articles remain available from the list.';
+  return new Response('<!doctype html><html lang="' + (ja ? 'ja' : 'en') + '"><meta charset="utf-8">' +
+    '<meta name="viewport" content="width=device-width,initial-scale=1"><title>INFOLD</title>' +
+    '<body style="font-family:sans-serif;background:#101114;color:#fff;padding:40px">' +
+    '<h1>' + title + '</h1><p>' + body + '</p><p><a style="color:#83C441" href="/">INFOLD</a></p></body></html>',
+    { headers: { 'Content-Type': 'text/html; charset=utf-8' } });
+}
+
 self.addEventListener('fetch', (event) => {
   const req = event.request;
   if (req.method !== 'GET') return;
-
   const url = new URL(req.url);
   if (url.origin !== self.location.origin) return;
+  if (isNeverCache(url)) return; // admin / auth / billing: network only
 
-  // API は常にネットワークへ（キャッシュしない）。
-  // 失敗した場合はブラウザのネットワークエラーとしてアプリ側の
-  // オフラインバナー / エラー表示に任せる。
-  if (url.pathname.startsWith('/api/')) return;
-
-  // ページ遷移: ネットワーク優先、失敗時はキャッシュしたシェルへ
-  if (req.mode === 'navigate') {
+  // Article APIs: network-first, cache only as offline fallback.
+  if (url.pathname.startsWith('/api/')) {
+    if (!isCacheableArticleApi(url)) return;
     event.respondWith(
-      fetch(req)
-        .then((res) => {
-          if (res && res.ok) {
-            const copy = res.clone();
-            caches
-              .open(CACHE_NAME)
-              .then((cache) => cache.put(req, copy))
-              .catch(() => {});
-          }
-          return res;
-        })
-        .catch(() =>
-          caches.match(req).then((cached) => cached || caches.match('/'))
-        )
+      fetch(req).then((res) => {
+        if (res && res.ok) {
+          const copy = res.clone();
+          caches.open(ARTICLE_CACHE).then(async (cache) => {
+            await cache.put(req, copy);
+            await trimArticleCache(cache);
+          }).catch(() => {});
+        }
+        return res;
+      }).catch(async () => (await caches.match(req)) || new Response(
+        JSON.stringify({ ok: false, error: 'offline' }),
+        { status: 503, headers: { 'Content-Type': 'application/json' } }))
     );
     return;
   }
 
-  // 静的アセット: キャッシュ優先 + バックグラウンド更新
-  // 注意: SPAフォールバックは存在しないアセットパスにも200でHTMLを返す。
-  // それをアイコン等のURLでキャッシュすると mask-image が透明になるため、
-  // HTML応答は静的アセットとしてキャッシュしない。
+  if (req.mode === 'navigate') {
+    event.respondWith(
+      fetch(req).then((res) => {
+        if (res && res.ok && (url.pathname === '/' || url.pathname.startsWith('/article/'))) {
+          const copy = res.clone();
+          const cacheName = url.pathname.startsWith('/article/') ? ARTICLE_CACHE : CACHE_NAME;
+          caches.open(cacheName).then(async (cache) => {
+            await cache.put(req, copy);
+            if (cacheName === ARTICLE_CACHE) await trimArticleCache(cache);
+          }).catch(() => {});
+        }
+        return res;
+      }).catch(async () => (await caches.match(req)) || (url.pathname === '/' ? caches.match('/') : null) || offlinePage())
+    );
+    return;
+  }
+
+  // Static assets: stale-while-revalidate; never cache HTML as an asset.
   event.respondWith(
     caches.match(req).then((cached) => {
-      const network = fetch(req)
-        .then((res) => {
-          const type = (res && res.headers.get('content-type')) || '';
-          if (res && res.ok && !type.includes('text/html')) {
-            const copy = res.clone();
-            caches
-              .open(CACHE_NAME)
-              .then((cache) => cache.put(req, copy))
-              .catch(() => {});
-          }
-          return res;
-        })
-        .catch(() => cached);
+      const network = fetch(req).then((res) => {
+        const type = (res && res.headers.get('content-type')) || '';
+        if (res && res.ok && !type.includes('text/html')) {
+          const copy = res.clone();
+          caches.open(CACHE_NAME).then((cache) => cache.put(req, copy)).catch(() => {});
+        }
+        return res;
+      }).catch(() => cached);
       return cached || network;
     })
   );

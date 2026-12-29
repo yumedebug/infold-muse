@@ -367,8 +367,61 @@ function parseRss(xml, fallbackSource, forceSource = false) {
   return items;
 }
 
-async function fetchRssSources() {
+export const RSS_HEALTH_TABLE_SQL = `CREATE TABLE IF NOT EXISTS rss_source_health (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  source_name TEXT NOT NULL,
+  ok INTEGER NOT NULL,
+  item_count INTEGER NOT NULL DEFAULT 0,
+  duration_ms INTEGER NOT NULL DEFAULT 0,
+  error TEXT,
+  checked_at TEXT NOT NULL
+)`;
+export async function ensureRssHealthTable(env) {
+  await env.DB.prepare(RSS_HEALTH_TABLE_SQL).run();
+  await env.DB.prepare(
+    "DELETE FROM rss_source_health WHERE datetime(checked_at) < datetime('now','-7 days')"
+  ).run();
+}
+async function recordRssHealth(env, row) {
+  if (!env || !env.DB) return;
+  try {
+    await ensureRssHealthTable(env);
+    await env.DB.prepare(
+      'INSERT INTO rss_source_health (source_name, ok, item_count, duration_ms, error, checked_at) VALUES (?, ?, ?, ?, ?, ?)'
+    ).bind(row.source_name, row.ok ? 1 : 0, row.item_count || 0, row.duration_ms || 0,
+      row.error ? String(row.error).slice(0, 200) : null, nowISO()).run();
+  } catch (err) {
+    console.log(`[openrouter] rss health record failed: ${String((err && err.message) || err).slice(0, 160)}`);
+  }
+}
+/** Latest result per source + trailing consecutive failures.
+ *  Rows must be newest-first. Pure helper for tests. */
+export function summarizeRssHealth(rows) {
+  const bySource = new Map();
+  for (const row of rows || []) {
+    const name = String(row.source_name || '');
+    if (!name) continue;
+    if (!bySource.has(name)) {
+      bySource.set(name, {
+        source_name: name, ok: !!row.ok, item_count: Number(row.item_count) || 0,
+        duration_ms: Number(row.duration_ms) || 0, error: row.error || null,
+        checked_at: row.checked_at || null, consecutive_failures: 0, warning: false, _counting: true,
+      });
+    }
+    const entry = bySource.get(name);
+    if (entry._counting) {
+      if (!row.ok) entry.consecutive_failures += 1;
+      else entry._counting = false;
+    }
+  }
+  return [...bySource.values()].map(({ _counting, ...rest }) => ({
+    ...rest, warning: rest.consecutive_failures >= 3,
+  }));
+}
+
+async function fetchRssSources(env) {
   const jobs = RSS_SOURCES.map(async (src) => {
+    const started = Date.now();
     try {
       const resp = await fetch(src.url, {
         headers: {
@@ -380,9 +433,12 @@ async function fetchRssSources() {
       if (!resp.ok) throw new Error(`HTTP ${resp.status}`);
       const xml = await resp.text();
       const items = parseRss(xml, src.name, src.forceSource);
-      return items.slice(0, 12);
+      const sliced = items.slice(0, 12);
+      await recordRssHealth(env, { source_name: src.name, ok: true, item_count: sliced.length, duration_ms: Date.now() - started });
+      return sliced;
     } catch (err) {
       console.log(`[openrouter] RSS source ${src.name} failed: ${String((err && err.message) || err).slice(0, 200)}`);
+      await recordRssHealth(env, { source_name: src.name, ok: false, item_count: 0, duration_ms: Date.now() - started, error: String((err && err.message) || err) });
       return [];
     }
   });
@@ -421,7 +477,7 @@ async function upsertNewsItem(env, item) {
 export async function syncNewsItems(env) {
   let count = 0;
 
-  const rss = await fetchRssSources();
+  const rss = await fetchRssSources(env);
   for (const item of rss.slice(0, 48)) {
     try { await upsertNewsItem(env, item); count += 1; } catch (err) {
       console.log(`[openrouter] news upsert failed: ${String((err && err.message) || err).slice(0, 200)}`);

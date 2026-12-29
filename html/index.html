@@ -324,6 +324,8 @@ input, textarea, select { font-family: inherit; font-size: 14.5px; color: var(--
 }
 
 /* ============ cards & grids ============ */
+.article-card.is-read, .feed-item.is-read { opacity: .55; }
+.article-card.is-read:hover, .feed-item.is-read:hover { opacity: .85; }
 .article-card {
   display: flex; flex-direction: column; overflow: hidden;
   background: var(--card); border: 1px solid var(--glass-border); border-radius: 16px;
@@ -3613,6 +3615,8 @@ const I18N = {
     'settings.importSyncFailed': '読み込みました（このブラウザには保存済みですが、サーバーへの同期に失敗しました）',
     'settings.importTruncatedSyncFailed': '読み込みました（上限を超えた{n}件は取り込まれていません。このブラウザには保存済みですが、サーバーへの同期に失敗しました）',
     'settings.merge': '統合する',
+    'read.unreadOnly': '未読のみ',
+    'read.read': '既読',
     'settings.overwrite': '上書きする',
     'home.latestNews': 'Latest News',
     'home.latestNewsDesc': 'INFOLDが選ぶ、いま読むべきテクノロジーニュース。',
@@ -4021,6 +4025,8 @@ const I18N = {
     'settings.importSyncFailed': 'Imported (saved in this browser, but server sync failed)',
     'settings.importTruncatedSyncFailed': 'Imported ({n} items over the limit were not included; saved in this browser, but server sync failed)',
     'settings.merge': 'Merge',
+    'read.unreadOnly': 'Unread only',
+    'read.read': 'Read',
     'settings.overwrite': 'Overwrite',
     'home.latestNews': 'Latest News',
     'home.latestNewsDesc': 'The technology stories INFOLD recommends reading now.',
@@ -4581,6 +4587,7 @@ function renderHeader() {
         <input class="search-input" type="search" id="header-search-input" placeholder="${esc(t('header.searchPlaceholder'))}" aria-label="${esc(t('nav.search'))}">
         <button class="btn btn-primary" type="submit">${esc(t('search.submit'))}</button>
       </form>
+      <div class="filter-pills">${unreadToggleHtml()}</div>
     </div>
   </div>
   <div class="mobile-menu" id="mobile-menu">
@@ -4757,6 +4764,53 @@ function parsePath() {
 function automatedLabel(a) {
   return a && a.source_name === 'ITFIS' ? 'ITFIS' : t('article.automated');
 }
+/* ---------------- read / unread (localStorage only) ---------------- */
+const READ_KEY = 'infold_read_articles';
+const UNREAD_ONLY_KEY = 'infold_unread_only';
+function loadReadArticles() {
+  try {
+    const list = JSON.parse(localStorage.getItem(READ_KEY) || '[]');
+    if (!Array.isArray(list)) return [];
+    const seen = new Set(); const out = [];
+    for (const r of list) {
+      const id = Number(r && r.id);
+      if (!Number.isInteger(id) || id <= 0 || seen.has(id)) continue;
+      seen.add(id);
+      out.push({ id, read_at: String((r && r.read_at) || '').slice(0, 60) });
+      if (out.length >= 500) break;
+    }
+    return out;
+  } catch (_) { return []; }
+}
+function readIdSet() { return new Set(loadReadArticles().map((r) => r.id)); }
+function isReadArticle(id) { return readIdSet().has(Number(id)); }
+function markArticleRead(id) {
+  const n = Number(id);
+  if (!Number.isInteger(n) || n <= 0) return;
+  const list = loadReadArticles().filter((r) => r.id !== n);
+  list.unshift({ id: n, read_at: new Date().toISOString() });
+  try { localStorage.setItem(READ_KEY, JSON.stringify(list.slice(0, 500))); } catch (_) {}
+}
+function unreadOnlyEnabled() {
+  try { return localStorage.getItem(UNREAD_ONLY_KEY) === '1'; } catch (_) { return false; }
+}
+function setUnreadOnly(v) {
+  try { localStorage.setItem(UNREAD_ONLY_KEY, v ? '1' : '0'); } catch (_) {}
+}
+function filterUnread(list) {
+  if (!unreadOnlyEnabled()) return list;
+  const read = readIdSet();
+  return (list || []).filter((a) => !read.has(Number(a.id)));
+}
+function unreadToggleHtml() {
+  const on = unreadOnlyEnabled();
+  return '<button type="button" class="filter-pill' + (on ? ' active' : '') + '" aria-pressed="' + on + '" data-action="unread-toggle">' + esc(t('read.unreadOnly')) + '</button>';
+}
+function bindUnreadToggle(root) {
+  const btn = root && root.querySelector('[data-action="unread-toggle"]');
+  if (btn) btn.onclick = () => { setUnreadOnly(!unreadOnlyEnabled()); render(); };
+}
+
 /* ---------------- bookmarks (localStorage only) ---------------- */
 const BOOKMARKS_KEY = 'infold_bookmarks';
 function loadBookmarks() {
@@ -4810,6 +4864,7 @@ function exportReaderSettings() {
     type: 'infold-reader-settings', version: 1,
     exported_at: new Date().toISOString(),
     bookmarks: loadBookmarks().slice(0, 200),
+    read_articles: loadReadArticles().slice(0, 500),
     follows: readFollows(),
     theme: state.theme === 'light' ? 'light' : 'dark',
     lang: state.lang === 'en' ? 'en' : 'ja',
@@ -4863,12 +4918,25 @@ function sanitizeImportedSettings(raw) {
     + Math.max(0, allCategories.length - 20);
   const keywords = allKeywords.slice(0, 20);
   const categories = allCategories.slice(0, 20);
+  // read_articles is optional: older exports without it still import.
+  const readArticles = [];
+  if (raw.read_articles != null) {
+    if (!Array.isArray(raw.read_articles)) return null;
+    const seenRead = new Set();
+    for (const r of raw.read_articles) {
+      const id = Number(r && r.id);
+      if (!Number.isInteger(id) || id <= 0 || seenRead.has(id)) continue;
+      seenRead.add(id);
+      if (readArticles.length >= 500) { truncatedCount += 1; continue; }
+      readArticles.push({ id, read_at: str(r.read_at, 60) });
+    }
+  }
   if (raw.theme != null && raw.theme !== 'dark' && raw.theme !== 'light') return null;
   if (raw.lang != null && raw.lang !== 'ja' && raw.lang !== 'en') return null;
-  return { bookmarks, follows: { keywords, categories }, theme: raw.theme || null,
+  return { bookmarks, read_articles: readArticles, follows: { keywords, categories }, theme: raw.theme || null,
     lang: raw.lang || null, truncatedCount };
 }
-function mergeImportedSettings(curBm, curFollows, data) {
+function mergeImportedSettings(curBm, curFollows, data, curRead) {
   // Existing bookmarks win on duplicate ids: an import must not replace
   // metadata the reader already has with the file's copy.
   const seen = new Set(); const mergedBm = [];
@@ -4879,12 +4947,20 @@ function mergeImportedSettings(curBm, curFollows, data) {
   }
   const mergedKw = [...new Set([...data.follows.keywords, ...curFollows.keywords])];
   const mergedCat = [...new Set([...data.follows.categories, ...curFollows.categories])];
+  const seenRead = new Set(); const mergedRead = [];
+  for (const r of [...(curRead || []), ...(data.read_articles || [])]) {
+    const id = Number(r.id);
+    if (!id || seenRead.has(id)) continue;
+    seenRead.add(id); mergedRead.push(r);
+  }
   const truncatedCount = (data.truncatedCount || 0)
+    + Math.max(0, mergedRead.length - 500)
     + Math.max(0, mergedBm.length - 200)
     + Math.max(0, mergedKw.length - 20)
     + Math.max(0, mergedCat.length - 20);
   return {
     bookmarks: mergedBm.slice(0, 200),
+    read_articles: mergedRead.slice(0, 500),
     follows: { keywords: mergedKw.slice(0, 20), categories: mergedCat.slice(0, 20) },
     truncatedCount,
   };
@@ -4913,27 +4989,27 @@ async function importReaderSettings(file) {
     data = sanitizeImportedSettings(JSON.parse(await file.text()));
   } catch (_) { data = null; }
   if (!data) { toast(t('settings.importInvalid'), 'error'); return; }
-  const curBm = loadBookmarks(); const curFollows = readFollows();
+  const curBm = loadBookmarks(); const curFollows = readFollows(); const curRead = loadReadArticles();
   const hasExisting = curBm.length > 0 || curFollows.keywords.length > 0 || curFollows.categories.length > 0
-    || (data.theme && data.theme !== state.theme) || (data.lang && data.lang !== state.lang);
+    || curRead.length > 0 || (data.theme && data.theme !== state.theme) || (data.lang && data.lang !== state.lang);
   let mode = 'overwrite';
   if (hasExisting) {
     mode = await importChoiceDialog();
     if (mode === 'cancel') return;
   }
-  let bookmarks = data.bookmarks; let follows = data.follows;
+  let bookmarks = data.bookmarks; let follows = data.follows; let readArticles = data.read_articles || [];
   // Overwrite also reports items the file itself had over the limits.
   let truncatedCount = data.truncatedCount || 0;
   if (mode === 'merge') {
-    const merged = mergeImportedSettings(curBm, curFollows, data);
-    bookmarks = merged.bookmarks; follows = merged.follows;
+    const merged = mergeImportedSettings(curBm, curFollows, data, curRead);
+    bookmarks = merged.bookmarks; follows = merged.follows; readArticles = merged.read_articles;
     truncatedCount = merged.truncatedCount;
   }
   let saved = true;
-  try { localStorage.setItem(BOOKMARKS_KEY, JSON.stringify(bookmarks.slice(0, 200))); } catch (_) { saved = false; }
+  try { localStorage.setItem(BOOKMARKS_KEY, JSON.stringify(bookmarks.slice(0, 200))); localStorage.setItem(READ_KEY, JSON.stringify(readArticles.slice(0, 500))); } catch (_) { saved = false; }
   if (saved && !writeFollows(follows)) {
     saved = false;
-    try { localStorage.setItem(BOOKMARKS_KEY, JSON.stringify(curBm)); } catch (_) {}
+    try { localStorage.setItem(BOOKMARKS_KEY, JSON.stringify(curBm)); localStorage.setItem(READ_KEY, JSON.stringify(curRead)); } catch (_) {}
   }
   if (!saved) { toast(t('settings.importSaveFailed'), 'error'); return; }
   // Local save is done at this point; a server sync failure must not be
@@ -4965,7 +5041,7 @@ function articleCard(a, opts) {
   badges.push('<span class="badge badge-' + esc(a.category || 'other') + '">' + esc(categoryName(a.category)) + '</span>');
   if (a.featured) badges.push('<span class="badge badge-primary">' + icon('star', 12) + esc(t('article.featured')) + '</span>');
   return `
-  <a class="article-card" data-nav="/article/${a.id}">
+  <a class="article-card${isReadArticle(a.id) ? ' is-read' : ''}" data-nav="/article/${a.id}">
     <div class="thumb">
       ${img ? '<img loading="lazy" decoding="async" width="640" height="360" src="' + esc(img) + '" alt="" data-img-cat="' + esc(a.category || 'other') + '" onerror="__infoldImgFail(this)">' : ''}
       ${bookmarkBtn(a)}
@@ -4987,7 +5063,7 @@ function articleRow(a) {
   const img = thumbSrc(a.thumbnail);
   const date = fmtDate(a.published_at || a.created_at);
   return `
-  <a class="feed-item" data-nav="/article/${a.id}">
+  <a class="feed-item${isReadArticle(a.id) ? ' is-read' : ''}" data-nav="/article/${a.id}">
     <div class="thumb">
       ${img ? '<img loading="lazy" decoding="async" width="640" height="360" src="' + esc(img) + '" alt="" data-img-cat="' + esc(a.category || 'other') + '" onerror="__infoldImgFail(this)">' : ''}
     </div>
@@ -5539,9 +5615,10 @@ async function renderHome(app) {
           <div class="filter-pills">
             <a class="filter-pill active" data-nav="/articles">${esc(t('articles.filterAll'))}</a>
             ${categories.map((c) => '<a class="filter-pill" data-nav="/category/' + esc(c.slug) + '">' + esc(categoryName(c.slug)) + '</a>').join('')}
+            ${unreadToggleHtml()}
           </div>
           <div class="smart-feed">
-            ${[lead, ...latestList, ...latestGrid].map((a) => articleRow(a)).join('')}
+            ${filterUnread([lead, ...latestList, ...latestGrid]).map((a) => articleRow(a)).join('')}
           </div>
           <div class="load-more-wrap"><a class="btn btn-ghost" data-nav="/articles">${esc(t('common.loadMore'))} ${icon('arrow-right', 14)}</a></div>
         </div>
@@ -5559,7 +5636,7 @@ async function renderHome(app) {
             </div>
             <a class="view-all" data-nav="/articles">${esc(t('common.viewAll'))} ${icon('arrow-right', 14)}</a>
           </div>
-          <div class="smart-feed">${featured.map((a) => articleRow(a)).join('')}</div>
+          <div class="smart-feed">${filterUnread(featured).map((a) => articleRow(a)).join('')}</div>
         </div>
       </section>` : ''}
 
@@ -5586,6 +5663,7 @@ async function renderHome(app) {
         </div>
       </section>
     </div>`;
+    bindUnreadToggle(app);
   } catch (err) {
     app.innerHTML = '<div class="container" style="padding-top:40px">' + errorBox(err) + '</div>';
   }
@@ -5611,11 +5689,13 @@ async function renderArticleList(app, query, category, source) {
       <div class="filter-pills">
         <button class="filter-pill ${!category ? 'active' : ''}" aria-pressed="${!category}" data-nav="/articles">${esc(t('articles.filterAll'))}</button>
         ${state.categories.map((c) => '<button class="filter-pill ' + (category === c.slug ? 'active' : '') + '" aria-pressed="' + (category === c.slug) + '" data-nav="/category/' + esc(c.slug) + '">' + esc(categoryName(c.slug)) + '</button>').join('')}
+        ${unreadToggleHtml()}
       </div>
     </header>
     <div id="list-grid" class="smart-feed"><div class="grid auto-grid">${skeletonCards(6)}</div></div>
     <div class="load-more-wrap" id="load-more-wrap"></div>
   </div>`;
+  bindUnreadToggle(app);
   await loadMoreArticles();
 }
 async function loadMoreArticles() {
@@ -5634,10 +5714,11 @@ async function loadMoreArticles() {
     if (st.page === 1) {
       if (!articles.length) { grid.innerHTML = emptyBox(); wrap.innerHTML = ''; st.end = true; return; }
       grid.className = 'smart-feed';
-      grid.innerHTML = articles.map((a) => articleRow(a)).join('');
+      const visible = filterUnread(articles);
+      grid.innerHTML = visible.length ? visible.map((a) => articleRow(a)).join('') : emptyBox();
     } else {
       // Append to the same continuous feed - no gaps between batches.
-      grid.insertAdjacentHTML('beforeend', articles.map((a) => articleRow(a)).join(''));
+      grid.insertAdjacentHTML('beforeend', filterUnread(articles).map((a) => articleRow(a)).join(''));
     }
     st.page += 1;
     const loaded = (st.page - 1) * 9;
@@ -5762,6 +5843,7 @@ async function renderArticleDetail(app, id) {
     buildToc(app);
     hydrateLinkCards(app);
     injectMeax(app);
+    markArticleRead(a.id);
     pingArticleView(a.id);
     fillRailNews(a.id);
     startReadingTracking(a.id);
@@ -5875,11 +5957,13 @@ async function renderSearch(app, query) {
         box.innerHTML = stateBox(icon('search'), t('search.noResults'), '');
         return;
       }
-      box.innerHTML = '<p class="result-count">' + esc(t('search.resultsCount', { n: articles.length })) + '</p><div class="grid auto-grid">' + articles.map((a) => articleCard(a)).join('') + '</div>';
+      const visible = filterUnread(articles);
+      box.innerHTML = '<p class="result-count">' + esc(t('search.resultsCount', { n: visible.length })) + '</p><div class="grid auto-grid">' + visible.map((a) => articleCard(a)).join('') + '</div>';
     } catch (err) {
       box.innerHTML = errorBox(err);
     }
   }, 350);
+  bindUnreadToggle(app);
   $('#search-form').addEventListener('submit', (e) => {
     e.preventDefault();
     const kw = $('#search-input').value.trim();
@@ -6791,6 +6875,12 @@ async function renderAdminDashboard(app, user) {
           line('選定可能内訳', Object.entries(r.candidates.by_source || {}).map(([k, v]) => k + ' ' + v).join(' / ')) +
           line('候補プール直近同期', r.candidates.last_synced_at ? fmtTime(r.candidates.last_synced_at) : 'なし')
         : line('候補プール残量（選定可能）', '取得失敗')) +
+      (r.rss_health && r.rss_health.ok
+        ? (r.rss_health.sources || []).map((x) => line('RSS ' + x.source_name,
+            (x.warning ? '警告: ' : '') + (x.ok ? '成功 ' + x.item_count + '件' : '失敗 ' + (x.error || '')) +
+            ' / ' + x.duration_ms + 'ms / 連続失敗' + x.consecutive_failures + '回' +
+            (x.checked_at ? '（' + fmtTime(x.checked_at) + '）' : ''))).join('') || line('RSSヘルス', '記録なし')
+        : line('RSSヘルス', '取得失敗')) +
       '</div>';
   }).catch(() => { const box = $('#selfcheck-body'); if (box) box.textContent = '取得失敗'; });
   const backupBtn = $('#backup-btn');

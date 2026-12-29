@@ -70,6 +70,8 @@ import {
   listGenerations,
   generateFromNewsItem,
   listSelectableCandidates,
+  ensureRssHealthTable,
+  summarizeRssHealth,
 } from './openrouter.js';
 import {
   checkSourceAlive, recordCorrection, listCorrections,
@@ -534,7 +536,7 @@ async function adminSelfCheck(env) {
     const r = await env.DB.prepare(sql).first();
     return r ? Number(r.c || 0) : 0;
   };
-  const [csp, corrections, follows, slots, candidates] = await Promise.all([
+  const [csp, corrections, follows, slots, candidates, rssHealth] = await Promise.all([
     item(async () => ({
       recent_24h: await count("SELECT COUNT(*) AS c FROM csp_reports WHERE datetime(created_at) >= datetime('now','-1 day')"),
       total: await count('SELECT COUNT(*) AS c FROM csp_reports'),
@@ -591,8 +593,18 @@ async function adminSelfCheck(env) {
         last_synced_at: sync ? sync.synced_at : null, low: rows.length < 3,
       };
     }),
+    item(async () => {
+      await ensureRssHealthTable(env);
+      const res = await env.DB.prepare(
+        `SELECT source_name, ok, item_count, duration_ms, error, checked_at
+         FROM rss_source_health
+         WHERE datetime(checked_at) >= datetime('now','-7 days')
+         ORDER BY id DESC LIMIT 500`
+      ).all();
+      return { sources: summarizeRssHealth(res.results || []) };
+    }),
   ]);
-  return json({ ok: true, checked_at: new Date().toISOString(), csp, corrections, follows, automation: slots, candidates });
+  return json({ ok: true, checked_at: new Date().toISOString(), csp, corrections, follows, automation: slots, candidates, rss_health: rssHealth });
 }
 
 /** Latest candidate-pool sync time. Rows mix ISO strings
