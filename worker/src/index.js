@@ -69,6 +69,7 @@ import {
   listNewsItems,
   listGenerations,
   generateFromNewsItem,
+  listSelectableCandidates,
 } from './openrouter.js';
 import {
   checkSourceAlive, recordCorrection, listCorrections,
@@ -577,36 +578,31 @@ async function adminSelfCheck(env) {
       return { recent: res.results || [], slots };
     }),
     item(async () => {
-      // Unused candidate pool, same definition as scheduled selection:
-      // status 'new' and no draft/published generation yet. Read-only.
-      const res = await env.DB.prepare(
-        `SELECT source_name, COUNT(*) AS c, MAX(COALESCE(updated_at, created_at)) AS synced_at
-         FROM ai_news_items n
-         WHERE (n.status IS NULL OR n.status = 'new')
-           AND NOT EXISTS (SELECT 1 FROM ai_generations g
-             WHERE g.news_item_id = n.id AND g.status IN ('draft', 'published'))
-         GROUP BY source_name`
-      ).all();
+      // Selectable candidate pool: same pipeline as scheduled selection
+      // (newest-48 window, tech-only, near-duplicate exclusion), so the
+      // count is what a slot could actually pick from. Read-only.
+      const rows = await listSelectableCandidates(env);
       const by_source = { GIGAZINE: 0, GIZMODO: 0, ITFIS: 0, OpenAI: 0, 'Google News': 0, other: 0 };
-      let total = 0; let last_synced_at = null;
-      for (const row of res.results || []) {
-        const c = Number(row.c || 0); total += c;
-        by_source[candidateSourceBucket(row.source_name)] += c;
-        if (row.synced_at && (!last_synced_at || row.synced_at > last_synced_at)) last_synced_at = row.synced_at;
-      }
-      // Overall last sync includes already-used rows too.
+      for (const row of rows) by_source[candidateSourceBucket(row.source_name, row.source_url)] += 1;
       const sync = await env.DB.prepare(
         'SELECT MAX(COALESCE(updated_at, created_at)) AS synced_at FROM ai_news_items'
       ).first().catch(() => null);
-      if (sync && sync.synced_at) last_synced_at = sync.synced_at;
-      return { total, by_source, last_synced_at, low: total < 3 };
+      return {
+        total: rows.length, selectable: true, by_source,
+        last_synced_at: sync ? sync.synced_at : null, low: rows.length < 3,
+      };
     }),
   ]);
   return json({ ok: true, checked_at: new Date().toISOString(), csp, corrections, follows, automation: slots, candidates });
 }
 
-/** Bucket a candidate source_name into the five known feeds (+ other). */
-export function candidateSourceBucket(name) {
+/** Bucket a candidate into the five known feeds (+ other). Google News
+ *  items carry the publisher name in source_name, so the redirect URL
+ *  host is the reliable signal for that bucket. */
+export function candidateSourceBucket(name, sourceUrl) {
+  let host = '';
+  try { host = new URL(String(sourceUrl || '')).hostname.toLowerCase(); } catch (_) { host = ''; }
+  if (host === 'news.google.com') return 'Google News';
   const n = String(name || '').trim().toLowerCase();
   if (n.includes('gigazine')) return 'GIGAZINE';
   if (n.includes('gizmodo')) return 'GIZMODO';
@@ -616,9 +612,23 @@ export function candidateSourceBucket(name) {
   return 'other';
 }
 
-/** Settings keys that must never leave the server in a backup export. */
-export function isSecretSettingKey(key) {
-  return /(api[_-]?key|secret|token|password|passwd|vapid|private|credential|webhook)/i.test(String(key || ''));
+/** Settings keys allowed in a backup export (allowlist, not denylist:
+ *  a future access_key / signing_key style secret must not leak just
+ *  because its name was not anticipated). */
+export const BACKUP_SETTING_KEYS = new Set([
+  'automation_enabled',
+  'openrouter_enabled', 'openrouter_auto_generate', 'openrouter_auto_publish',
+  'openrouter_daily_limit', 'openrouter_model',
+]);
+export function isExportableSettingKey(key) {
+  return BACKUP_SETTING_KEYS.has(String(key || ''));
+}
+
+/** Split ids for IN (...) queries, staying under D1 bind limits. */
+export function chunkArray(arr, size = 50) {
+  const out = [];
+  for (let i = 0; i < arr.length; i += size) out.push(arr.slice(i, i + size));
+  return out;
 }
 
 /**
@@ -629,63 +639,68 @@ export function isSecretSettingKey(key) {
  * are attached per article. Secrets, reader credentials, push endpoints
  * and point balances are never included.
  */
-async function adminBackup(env, url) {
+export async function adminBackup(env, url) {
   const limit = clampInt(Number(url.searchParams.get('limit')), 1, 2000, 1000);
   const offset = clampInt(Number(url.searchParams.get('offset')), 0, 1000000, 0);
-  const totalRow = await env.DB.prepare('SELECT COUNT(*) AS c FROM articles').first();
-  const total = totalRow ? Number(totalRow.c || 0) : 0;
-  const arts = await env.DB.prepare(
-    `SELECT id, title, description, content, thumbnail, category, status, featured,
-            source_url, source_name, published_at, created_at, updated_at, is_automated
-     FROM articles ORDER BY id ASC LIMIT ? OFFSET ?`
-  ).bind(limit, offset).all();
-  const articles = arts.results || [];
-  let corrections = [];
-  if (articles.length) {
-    try {
-      const ids = articles.map((a) => Number(a.id)).filter(Boolean);
+  try {
+    const totalRow = await env.DB.prepare('SELECT COUNT(*) AS c FROM articles').first();
+    const total = totalRow ? Number(totalRow.c || 0) : 0;
+    const arts = await env.DB.prepare(
+      `SELECT id, title, description, content, thumbnail, category, status, featured,
+              source_url, source_name, published_at, created_at, updated_at, is_automated
+       FROM articles ORDER BY id ASC LIMIT ? OFFSET ?`
+    ).bind(limit, offset).all();
+    const articles = arts.results || [];
+    // Corrections in chunks: binding every article id at once exceeds
+    // the D1 parameter limit once a page holds 100+ articles.
+    const corrections = [];
+    const ids = articles.map((a) => Number(a.id)).filter(Boolean);
+    for (const chunk of chunkArray(ids, 50)) {
       const res = await env.DB.prepare(
         `SELECT id, article_id, note, created_at FROM article_corrections
-         WHERE article_id IN (${ids.map(() => '?').join(',')}) ORDER BY article_id, id`
-      ).bind(...ids).all();
-      corrections = res.results || [];
-    } catch (_) { corrections = []; }
+         WHERE article_id IN (${chunk.map(() => '?').join(',')}) ORDER BY article_id, id`
+      ).bind(...chunk).all();
+      corrections.push(...(res.results || []));
+    }
+    const byArticle = new Map();
+    for (const c of corrections) {
+      if (!byArticle.has(c.article_id)) byArticle.set(c.article_id, []);
+      byArticle.get(c.article_id).push({ id: c.id, note: c.note, created_at: c.created_at });
+    }
+    for (const a of articles) a.corrections = byArticle.get(a.id) || [];
+    // No silent empty fallbacks: a partial backup that looks complete
+    // is worse than an explicit failure.
+    const cats = await env.DB.prepare(
+      'SELECT id, name, name_en, slug, sort_order, created_at FROM categories ORDER BY sort_order, id'
+    ).all();
+    const setRows = await env.DB.prepare('SELECT key, value, updated_at FROM settings ORDER BY key').all();
+    const settings = {};
+    for (const row of setRows.results || []) {
+      if (isExportableSettingKey(row.key)) settings[row.key] = row.value;
+    }
+    const body = JSON.stringify({
+      ok: true,
+      type: 'infold-backup',
+      version: 1,
+      exported_at: new Date().toISOString(),
+      total_articles: total,
+      limit, offset,
+      next_offset: offset + articles.length < total ? offset + articles.length : null,
+      articles,
+      categories: cats.results || [],
+      settings,
+    }, null, 2);
+    const stamp = new Date().toISOString().slice(0, 10);
+    return new Response(body, {
+      headers: {
+        'Content-Type': 'application/json; charset=utf-8',
+        'Content-Disposition': `attachment; filename="infold-backup-${stamp}.json"`,
+        'Cache-Control': 'no-store',
+      },
+    });
+  } catch (err) {
+    return json({ ok: false, error: 'backup_failed', detail: String((err && err.message) || err).slice(0, 200) }, 500);
   }
-  const byArticle = new Map();
-  for (const c of corrections) {
-    if (!byArticle.has(c.article_id)) byArticle.set(c.article_id, []);
-    byArticle.get(c.article_id).push({ id: c.id, note: c.note, created_at: c.created_at });
-  }
-  for (const a of articles) a.corrections = byArticle.get(a.id) || [];
-  const cats = await env.DB.prepare(
-    'SELECT id, name, name_en, slug, sort_order, created_at FROM categories ORDER BY sort_order, id'
-  ).all().catch(() => ({ results: [] }));
-  const setRows = await env.DB.prepare('SELECT key, value, updated_at FROM settings ORDER BY key').all()
-    .catch(() => ({ results: [] }));
-  const settings = {};
-  for (const row of setRows.results || []) {
-    if (!isSecretSettingKey(row.key)) settings[row.key] = row.value;
-  }
-  const body = JSON.stringify({
-    ok: true,
-    type: 'infold-backup',
-    version: 1,
-    exported_at: new Date().toISOString(),
-    total_articles: total,
-    limit, offset,
-    next_offset: offset + articles.length < total ? offset + articles.length : null,
-    articles,
-    categories: cats.results || [],
-    settings,
-  }, null, 2);
-  const stamp = new Date().toISOString().slice(0, 10);
-  return new Response(body, {
-    headers: {
-      'Content-Type': 'application/json; charset=utf-8',
-      'Content-Disposition': `attachment; filename="infold-backup-${stamp}.json"`,
-      'Cache-Control': 'no-store',
-    },
-  });
 }
 
 const SECURITY_HEADERS = {
@@ -1086,7 +1101,14 @@ async function handleAdmin(request, env, url, path, method) {
   if (method === 'GET' && path === '/api/admin/stats') return adminStats(env);
   if (method === 'GET' && path === '/api/admin/csp-reports') return adminCspReports(env);
   if (method === 'GET' && path === '/api/admin/self-check') return adminSelfCheck(env);
-  if (method === 'GET' && path === '/api/admin/backup') return adminBackup(env, url);
+  if (method === 'GET' && path === '/api/admin/backup') {
+    // Same CSRF bar as mutations: a top-level navigation (SameSite=Lax
+    // cookie attached) must not be able to force a backup download.
+    if (request.headers.get('X-Requested-With') !== 'XMLHttpRequest') {
+      return json({ error: 'csrf_rejected' }, 403);
+    }
+    return adminBackup(env, url);
+  }
   if (method === 'GET' && path === '/api/admin/codes') return json({ codes: await listRedeemCodes(env) });
   if (method === 'POST' && path === '/api/admin/codes') {
     const body = await readBodyJson(request);

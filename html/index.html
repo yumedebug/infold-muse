@@ -3529,6 +3529,7 @@ function thumbSrc(t) {
 const CATEGORY_OG_SLUGS = ['it', 'ai', 'windows', 'android', 'apple', 'web', 'programming', 'other'];
 function __infoldImgFail(el, category) {
   if (!el) return;
+  if (category == null && el.dataset) category = el.dataset.imgCat || null;
   const src = el.getAttribute('src') || '';
   // 1st failure: category gradient placeholder (/og/<slug>.png).
   // 2nd failure: site card image. 3rd: hide so no broken icon shows.
@@ -3606,7 +3607,9 @@ const I18N = {
     'settings.imported': '設定を読み込みました',
     'settings.importInvalid': '読み込めませんでした。INFOLDの設定JSONを選んでください',
     'settings.importTitle': '設定の読み込み',
-    'settings.importMsg': '既存の設定があります。統合しますか、それとも上書きしますか？',
+    'settings.importMsg': '既存の設定（テーマ・言語を含む）があります。統合しますか、それとも上書きしますか？',
+    'settings.importSaveFailed': '保存できませんでした。ブラウザの空き容量を確認してください',
+    'settings.importTruncated': '読み込みました（上限を超えた分は取り込まれていません）',
     'settings.merge': '統合する',
     'settings.overwrite': '上書きする',
     'home.latestNews': 'Latest News',
@@ -4008,7 +4011,9 @@ const I18N = {
     'settings.imported': 'Settings imported',
     'settings.importInvalid': 'Could not import. Choose an INFOLD settings JSON file.',
     'settings.importTitle': 'Import settings',
-    'settings.importMsg': 'Existing settings found. Merge them, or overwrite?',
+    'settings.importMsg': 'Existing settings (including theme and language) found. Merge them, or overwrite?',
+    'settings.importSaveFailed': 'Could not save. Check browser storage space.',
+    'settings.importTruncated': 'Imported (items over the limit were not included)',
     'settings.merge': 'Merge',
     'settings.overwrite': 'Overwrite',
     'home.latestNews': 'Latest News',
@@ -4495,7 +4500,7 @@ async function fillRailNews(currentId) {
     '<div class="rail-news-head">' + esc(t('nav.latestNews')) + '</div>' +
     items.map((x) =>
       '<a class="rail-news-item" data-nav="/article/' + x.id + '">' +
-      '<img src="' + esc(thumbSrc(x.thumbnail)) + '" alt="" loading="lazy" decoding="async" width="160" height="90" onerror="__infoldImgFail(this,\'' + esc(x.category || 'other') + '\')">' +
+      '<img src="' + esc(thumbSrc(x.thumbnail)) + '" alt="" loading="lazy" decoding="async" width="160" height="90" data-img-cat="' + esc(x.category || 'other') + '" onerror="__infoldImgFail(this)">' +
       '<span class="rail-news-body">' +
       '<span class="rail-news-cat">' + esc(categoryName(x.category)) + '</span>' +
       '<span class="rail-news-title">' + esc(x.title) + '</span>' +
@@ -4814,22 +4819,34 @@ function sanitizeImportedSettings(raw) {
   if (raw.type !== 'infold-reader-settings' || Number(raw.version) !== 1) return null;
   if (!Array.isArray(raw.bookmarks) || !raw.follows || typeof raw.follows !== 'object') return null;
   const str = (v, n) => String(v == null ? '' : v).slice(0, n);
+  // Category is an allowlisted slug only: imported JSON is untrusted and
+  // the value lands in class / data attributes when bookmarks render.
+  const knownCats = new Set([...Object.keys(CATEGORY_FALLBACK_NAMES),
+    ...((state.categories || []).map((c) => String(c.slug || '').toLowerCase()))]);
+  const catSlug = (v) => {
+    const c = str(v, 60).trim().toLowerCase();
+    return knownCats.has(c) ? c : 'other';
+  };
   const seen = new Set(); const bookmarks = [];
   for (const b of raw.bookmarks) {
     const id = Number(b && b.id);
     if (!Number.isInteger(id) || id <= 0 || seen.has(id)) continue;
     seen.add(id);
     bookmarks.push({ id, title: str(b.title, 300), description: str(b.description, 600),
-      thumbnail: str(b.thumbnail, 1000), category: str(b.category, 60) || 'other',
+      thumbnail: str(b.thumbnail, 1000), category: catSlug(b.category),
       source_name: str(b.source_name, 120), published_at: str(b.published_at, 60),
       saved_at: str(b.saved_at, 60) });
     if (bookmarks.length >= 200) break;
   }
+  // Same limits as the server-side normalizeFollows (20 each, 50 chars),
+  // so imported follows are not silently trimmed again on sync.
   const list = (v, max, len) => Array.isArray(v)
     ? [...new Set(v.map((x) => str(x, len).trim()).filter(Boolean))].slice(0, max) : null;
-  const keywords = list(raw.follows.keywords, 50, 60);
-  const categories = list(raw.follows.categories, 30, 60);
-  if (!keywords || !categories) return null;
+  const keywords = list(raw.follows.keywords, 20, 50);
+  const rawCats = list(raw.follows.categories, 100, 50);
+  if (!keywords || !rawCats) return null;
+  const categories = [...new Set(rawCats.map((c) => c.toLowerCase())
+    .filter((c) => /^[a-z0-9_-]+$/.test(c)))].slice(0, 20);
   if (raw.theme != null && raw.theme !== 'dark' && raw.theme !== 'light') return null;
   if (raw.lang != null && raw.lang !== 'ja' && raw.lang !== 'en') return null;
   return { bookmarks, follows: { keywords, categories }, theme: raw.theme || null, lang: raw.lang || null };
@@ -4859,32 +4876,39 @@ async function importReaderSettings(file) {
   } catch (_) { data = null; }
   if (!data) { toast(t('settings.importInvalid'), 'error'); return; }
   const curBm = loadBookmarks(); const curFollows = readFollows();
-  const hasExisting = curBm.length > 0 || curFollows.keywords.length > 0 || curFollows.categories.length > 0;
+  const hasExisting = curBm.length > 0 || curFollows.keywords.length > 0 || curFollows.categories.length > 0
+    || (data.theme && data.theme !== state.theme) || (data.lang && data.lang !== state.lang);
   let mode = 'overwrite';
   if (hasExisting) {
     mode = await importChoiceDialog();
     if (mode === 'cancel') return;
   }
-  let bookmarks = data.bookmarks; let follows = data.follows;
+  let bookmarks = data.bookmarks; let follows = data.follows; let truncated = false;
   if (mode === 'merge') {
-    const seen = new Set(); bookmarks = [];
+    const seen = new Set(); const mergedBm = [];
     for (const b of [...data.bookmarks, ...curBm]) {
       const id = Number(b.id);
       if (!id || seen.has(id)) continue;
-      seen.add(id); bookmarks.push(b);
-      if (bookmarks.length >= 200) break;
+      seen.add(id); mergedBm.push(b);
     }
-    follows = {
-      keywords: [...new Set([...data.follows.keywords, ...curFollows.keywords])].slice(0, 50),
-      categories: [...new Set([...data.follows.categories, ...curFollows.categories])].slice(0, 30),
-    };
+    truncated = mergedBm.length > 200;
+    bookmarks = mergedBm.slice(0, 200);
+    const mergedKw = [...new Set([...data.follows.keywords, ...curFollows.keywords])];
+    const mergedCat = [...new Set([...data.follows.categories, ...curFollows.categories])];
+    truncated = truncated || mergedKw.length > 20 || mergedCat.length > 20;
+    follows = { keywords: mergedKw.slice(0, 20), categories: mergedCat.slice(0, 20) };
   }
-  try { localStorage.setItem(BOOKMARKS_KEY, JSON.stringify(bookmarks.slice(0, 200))); } catch (_) {}
-  writeFollows(follows);
+  let saved = true;
+  try { localStorage.setItem(BOOKMARKS_KEY, JSON.stringify(bookmarks.slice(0, 200))); } catch (_) { saved = false; }
+  if (saved && !writeFollows(follows)) {
+    saved = false;
+    try { localStorage.setItem(BOOKMARKS_KEY, JSON.stringify(curBm)); } catch (_) {}
+  }
+  if (!saved) { toast(t('settings.importSaveFailed'), 'error'); return; }
   try { await syncFollows(follows); } catch (_) {}
   if (data.theme) setTheme(data.theme, true);
   if (data.lang && data.lang !== state.lang) setLang(data.lang);
-  toast(t('settings.imported'), 'success');
+  toast(t(truncated ? 'settings.importTruncated' : 'settings.imported'), truncated ? 'info' : 'success');
   render();
 }
 /* カード用の読了時間ラベル（本文が無い一覧APIでは content_length を使う） */
@@ -4904,7 +4928,7 @@ function articleCard(a, opts) {
   return `
   <a class="article-card" data-nav="/article/${a.id}">
     <div class="thumb">
-      ${img ? '<img loading="lazy" decoding="async" width="640" height="360" src="' + esc(img) + '" alt="" onerror="__infoldImgFail(this,\'' + esc(a.category || 'other') + '\')">' : ''}
+      ${img ? '<img loading="lazy" decoding="async" width="640" height="360" src="' + esc(img) + '" alt="" data-img-cat="' + esc(a.category || 'other') + '" onerror="__infoldImgFail(this)">' : ''}
       ${bookmarkBtn(a)}
     </div>
     <div class="card-body">
@@ -4926,7 +4950,7 @@ function articleRow(a) {
   return `
   <a class="feed-item" data-nav="/article/${a.id}">
     <div class="thumb">
-      ${img ? '<img loading="lazy" decoding="async" width="640" height="360" src="' + esc(img) + '" alt="" onerror="__infoldImgFail(this,\'' + esc(a.category || 'other') + '\')">' : ''}
+      ${img ? '<img loading="lazy" decoding="async" width="640" height="360" src="' + esc(img) + '" alt="" data-img-cat="' + esc(a.category || 'other') + '" onerror="__infoldImgFail(this)">' : ''}
     </div>
     <div class="feed-body">
       <h3>${esc(a.title)}</h3>
@@ -5604,7 +5628,7 @@ async function renderArticleDetail(app, id) {
     app.innerHTML = `
     <div class="container article-page page-enter">
       <article>
-        <div class="article-hero">${img ? '<img src="' + esc(img) + '" alt="' + esc(a.title) + '" fetchpriority="high" decoding="async" width="1680" height="720" onerror="__infoldImgFail(this,\'' + esc(a.category || 'other') + '\')">' : ''}</div>
+        <div class="article-hero">${img ? '<img src="' + esc(img) + '" alt="' + esc(a.title) + '" fetchpriority="high" decoding="async" width="1680" height="720" data-img-cat="' + esc(a.category || 'other') + '" onerror="__infoldImgFail(this)">' : ''}</div>
         <header class="article-head">
           <a class="back-link" data-nav="/articles">${icon('arrow-left', 14)} ${esc(t('article.backToList'))}</a>
           <div class="badges">
@@ -5952,7 +5976,7 @@ function readFollows() {
   } catch (_) { return { keywords: [], categories: [] }; }
 }
 function writeFollows(follows) {
-  try { localStorage.setItem(FOLLOWS_KEY, JSON.stringify(follows)); } catch (_) {}
+  try { localStorage.setItem(FOLLOWS_KEY, JSON.stringify(follows)); return true; } catch (_) { return false; }
 }
 async function syncFollows(follows) {
   writeFollows(follows);
@@ -6717,25 +6741,39 @@ async function renderAdminDashboard(app, user) {
       line('フォロー設定済み購読者', r.follows && r.follows.ok ? r.follows.subscribers + '人' : '取得失敗') +
       (r.automation && r.automation.ok && slotHtml ? slotHtml : line('直近の自動投稿枠', r.automation && r.automation.ok ? slots : '取得失敗')) +
       (r.candidates && r.candidates.ok
-        ? line('候補プール残量', r.candidates.total + '件' + (r.candidates.low ? '（警告: 3件未満）' : '')) +
-          line('候補プール内訳', Object.entries(r.candidates.by_source || {}).map(([k, v]) => k + ' ' + v).join(' / ')) +
+        ? line('候補プール残量（選定可能）', r.candidates.total + '件' + (r.candidates.low ? '（警告: 3件未満）' : '')) +
+          line('選定可能内訳', Object.entries(r.candidates.by_source || {}).map(([k, v]) => k + ' ' + v).join(' / ')) +
           line('候補プール直近同期', r.candidates.last_synced_at ? fmtTime(r.candidates.last_synced_at) : 'なし')
-        : line('候補プール残量', '取得失敗')) +
+        : line('候補プール残量（選定可能）', '取得失敗')) +
       '</div>';
   }).catch(() => { const box = $('#selfcheck-body'); if (box) box.textContent = '取得失敗'; });
   const backupBtn = $('#backup-btn');
   if (backupBtn) backupBtn.onclick = async () => {
     backupBtn.disabled = true;
     try {
-      const res = await fetch('/api/admin/backup', { credentials: 'include', headers: { 'X-Requested-With': 'XMLHttpRequest' } });
-      if (!res.ok) throw new Error('backup ' + res.status);
-      const blob = await res.blob();
+      // Page through next_offset so >1000 articles are not silently cut.
+      let offset = 0; let merged = null;
+      for (;;) {
+        const res = await fetch('/api/admin/backup?limit=1000&offset=' + offset,
+          { credentials: 'include', headers: { 'X-Requested-With': 'XMLHttpRequest' } });
+        if (!res.ok) throw new Error('backup ' + res.status);
+        const page = await res.json();
+        if (!page || page.ok !== true || !Array.isArray(page.articles)) throw new Error('backup shape');
+        if (!merged) merged = page;
+        else merged.articles.push(...page.articles);
+        if (page.next_offset == null) break;
+        if (!(page.next_offset > offset)) throw new Error('backup paging');
+        offset = page.next_offset;
+      }
+      if (merged.articles.length !== merged.total_articles) throw new Error('backup incomplete');
+      merged.next_offset = null; merged.limit = merged.articles.length; merged.offset = 0;
+      const blob = new Blob([JSON.stringify(merged, null, 2)], { type: 'application/json' });
       const a = document.createElement('a');
       a.href = URL.createObjectURL(blob);
       a.download = 'infold-backup-' + new Date().toISOString().slice(0, 10) + '.json';
       document.body.appendChild(a); a.click(); a.remove();
       setTimeout(() => URL.revokeObjectURL(a.href), 4000);
-      toast('バックアップをダウンロードしました', 'success');
+      toast('バックアップをダウンロードしました（' + merged.articles.length + '件）', 'success');
     } catch (_) { toast(t('toast.error'), 'error'); }
     finally { backupBtn.disabled = false; }
   };
@@ -6876,7 +6914,7 @@ async function loadAdminArticles() {
       '<th></th><th>' + esc(t('admin.articlesTable.title')) + '</th><th>' + esc(t('admin.articlesTable.category')) + '</th><th>' + esc(t('admin.articlesTable.status')) + '</th><th>' + esc(t('admin.articlesTable.updated')) + '</th><th style="text-align:right">' + esc(t('admin.articlesTable.actions')) + '</th>' +
       '</tr></thead><tbody>' + articles.map((a) => `
       <tr>
-        <td><div class="td-thumb">${thumbSrc(a.thumbnail) ? '<img loading="lazy" decoding="async" width="160" height="90" src="' + esc(thumbSrc(a.thumbnail)) + '" alt="" onerror="__infoldImgFail(this,\'' + esc(a.category || 'other') + '\')">' : ''}</div></td>
+        <td><div class="td-thumb">${thumbSrc(a.thumbnail) ? '<img loading="lazy" decoding="async" width="160" height="90" src="' + esc(thumbSrc(a.thumbnail)) + '" alt="" data-img-cat="' + esc(a.category || 'other') + '" onerror="__infoldImgFail(this)">' : ''}</div></td>
         <td class="td-title">${a.featured ? icon('star', 13) + ' ' : ''}${esc(a.title)}</td>
         <td>${esc(categoryName(a.category))}</td>
         <td>${a.status === 'published' ? '<span class="status-chip status-published"><span class="sdot"></span>' + esc(t('admin.status.published')) + '</span>' : '<span class="status-chip status-draft"><span class="sdot"></span>' + esc(t('admin.status.draft')) + '</span>'}</td>

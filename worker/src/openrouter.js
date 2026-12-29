@@ -473,8 +473,11 @@ export async function listNewsItems(env, limit = 50) {
     .slice(0, clampInt(limit, 1, 100, 50));
 }
 
-/** Unused Google News items, newest first (scheduled auto-publish only). */
-async function listScheduledCandidates(env, limit = 6) {
+/** Candidates that survive the full scheduled-selection pipeline
+ *  (newest-48 window, tech-only filter, near-duplicate exclusion).
+ *  Shared by scheduled publishing and the admin self-check so the
+ *  reported pool size is the selectable count, not the raw backlog. */
+export async function listSelectableCandidates(env) {
   // Direct publisher links (GIGAZINE / GIZMODO / ITFIS) come first: their
   // pages expose a real og:image. Google News RSS has no image at all and
   // its redirect page only carries the generic logo, so those candidates
@@ -489,7 +492,7 @@ async function listScheduledCandidates(env, limit = 6) {
      ORDER BY (n.source_url LIKE 'https://news.google.com/%') ASC,
               COALESCE(n.published_at, n.created_at) DESC, n.id DESC
      LIMIT ?`
-  ).bind(clampInt(limit * 8, 1, 100, 48)).all();
+  ).bind(48).all();
   // Keep only technology stories; non-tech items are never auto-published.
   const tech = (rows.results || [])
     .filter((n) => isTechnologyTopic(`${n.title || ''} ${n.description || ''} ${n.source_name || ''}`));
@@ -545,7 +548,11 @@ async function listScheduledCandidates(env, limit = 6) {
     .sort((a, b) => a.score - b.score)
     .map((x) => x.n);
   // If dedup removed everything, fall back to the plain tech list.
-  return (scored.length ? scored : tech).slice(0, clampInt(limit, 1, 100, 6));
+  return scored.length ? scored : tech;
+}
+
+async function listScheduledCandidates(env, limit = 6) {
+  return (await listSelectableCandidates(env)).slice(0, clampInt(limit, 1, 100, 6));
 }
 
 async function getNewsItem(env, id) {
