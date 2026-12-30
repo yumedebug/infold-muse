@@ -13,23 +13,22 @@ function extract(startMarker, endMarker) {
 }
 
 test('relative time: Intl, future clamp, 24h date fallback, absolute title/datetime', () => {
-  const code = extract('function relativeTimeText(', 'let relativeTimeTimer');
+  const code = extract('function parseTimestamp(', 'let relativeTimeTimer');
   const state = { lang: 'ja' };
   const t = (key) => key === 'article.justNow' ? 'たった今' : key;
-  const fmtDate = (iso) => 'DATE:' + iso;
   const esc = (s) => String(s);
-  const { relativeTimeText, timeHtml } = new Function('state', 't', 'fmtDate', 'esc',
-    code + '; return { relativeTimeText, timeHtml };')(state, t, fmtDate, esc);
+  const { parseTimestamp, fmtDate, relativeTimeText, timeHtml } = new Function('state', 't', 'esc',
+    code + '; return { parseTimestamp, fmtDate, relativeTimeText, timeHtml };')(state, t, esc);
   const now = Date.parse('2026-12-30T12:00:00Z');
   assert.equal(relativeTimeText('2026-12-30T12:05:00Z', now), 'たった今');
   assert.match(relativeTimeText('2026-12-30T11:57:00Z', now), /3\s*分前/);
   assert.match(relativeTimeText('2026-12-30T10:00:00Z', now), /2\s*時間前/);
-  assert.equal(relativeTimeText('2026-12-29T11:59:00Z', now), 'DATE:2026-12-29T11:59:00Z');
+  assert.match(relativeTimeText('2026-12-29T11:59:00Z', now), /2026/);
   state.lang = 'en';
   assert.match(relativeTimeText('2026-12-30T11:57:00Z', now), /3 minutes ago/);
   const rendered = timeHtml('2026-12-30T11:57:00Z');
   assert.match(rendered, /datetime="2026-12-30T11:57:00\.000Z"/);
-  assert.match(rendered, /title="DATE:2026-12-30T11:57:00Z"/);
+  assert.match(rendered, /title="[^"]+"/);
   assert.match(rendered, /data-relative-time=/);
   assert.match(html, /document\.addEventListener\('visibilitychange'/);
   assert.match(html, /if \(document\.hidden\) return;/);
@@ -71,4 +70,29 @@ test('guardrails stay intact', () => {
   assert.match(wrangler, /"BILLING_ENABLED": "false"/);
   assert.doesNotMatch(html, /ninja|admax/i);
   assert.match(html, /MEAX_SRC/);
+});
+
+test('timezone: relative label identical in JST/UTC/Pacific, absolute converts, naive is UTC', () => {
+  const code = extract('function parseTimestamp(', 'let relativeTimeTimer');
+  const state = { lang: 'ja' };
+  const t = (key) => key === 'article.justNow' ? 'たった今' : key;
+  const esc = (s) => String(s);
+  const { parseTimestamp, fmtDate, relativeTimeText, timeHtml } = new Function('state', 't', 'esc',
+    code + '; return { parseTimestamp, fmtDate, relativeTimeText, timeHtml };')(state, t, esc);
+  // 20:03 JST = 11:03 UTC = 03:03 PST on 2026-12-30.
+  const published = '2026-12-30T11:03:25.393Z';
+  const now = Date.parse('2026-12-30T14:03:25.393Z');
+  assert.match(relativeTimeText(published, now), /3\s*時間前/);
+  // Naive D1 datetime('now') form is the same UTC instant.
+  assert.equal(parseTimestamp('2026-12-30 11:03:25').toISOString(), '2026-12-30T11:03:25.000Z');
+  assert.match(relativeTimeText('2026-12-30 11:03:25', now), /3\s*時間前/);
+  assert.match(timeHtml('2026-12-30 11:03:25'), /datetime="2026-12-30T11:03:25\.000Z"/);
+  const jst = fmtDate(published, true, 'Asia/Tokyo');
+  const utc = fmtDate(published, true, 'UTC');
+  const pacific = fmtDate(published, true, 'America/Los_Angeles');
+  assert.match(jst, /20:03/);
+  assert.match(utc, /11:03/);
+  assert.match(pacific, /03:03|3:03/);
+  assert.notEqual(jst, utc);
+  assert.notEqual(utc, pacific);
 });

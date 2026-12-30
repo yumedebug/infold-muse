@@ -3511,19 +3511,31 @@ function fileToBase64(file) {
     reader.readAsDataURL(file);
   });
 }
-function fmtDate(iso, withTime) {
-  if (!iso) return '';
-  const d = new Date(iso);
-  if (isNaN(d.getTime())) return '';
+function parseTimestamp(iso) {
+  if (!iso) return null;
+  let text = String(iso).trim();
+  // D1 datetime('now') defaults are naive UTC strings. Treat a naive
+  // date-time as UTC, never as the viewer's local time, so the relative
+  // label is identical on JST, UTC and Pacific-time devices.
+  if (/^\d{4}-\d{2}-\d{2}[ T]\d{2}:\d{2}(:\d{2}(\.\d+)?)?$/.test(text)) {
+    text = text.replace(' ', 'T') + 'Z';
+  }
+  const d = new Date(text);
+  return isNaN(d.getTime()) ? null : d;
+}
+function fmtDate(iso, withTime, timeZone) {
+  const d = parseTimestamp(iso);
+  if (!d) return '';
   const locale = state.lang === 'ja' ? 'ja-JP' : 'en-US';
   const opts = withTime
-    ? { year: 'numeric', month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' }
+    ? { year: 'numeric', month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit', timeZoneName: 'short' }
     : { year: 'numeric', month: 'long', day: 'numeric' };
+  if (timeZone) opts.timeZone = timeZone;
   return d.toLocaleDateString(locale, opts);
 }
 function relativeTimeText(iso, nowMs) {
-  const d = new Date(iso);
-  if (!iso || isNaN(d.getTime())) return '';
+  const d = parseTimestamp(iso);
+  if (!d) return '';
   const diffMs = (nowMs == null ? Date.now() : nowMs) - d.getTime();
   // Future timestamps are clock skew, not a future relative label.
   if (diffMs < 60000) return t('article.justNow');
@@ -3536,12 +3548,14 @@ function relativeTimeText(iso, nowMs) {
   return fmtDate(iso);
 }
 function timeHtml(iso, className) {
-  if (!iso || isNaN(new Date(iso).getTime())) return '';
-  const absolute = fmtDate(iso, true);
+  const d = parseTimestamp(iso);
+  if (!d) return '';
+  const normalized = d.toISOString();
+  const absolute = fmtDate(normalized, true);
   // Initial text stays absolute; refreshRelativeTimes() replaces it on the client.
   return '<time' + (className ? ' class="' + esc(className) + '"' : '') +
-    ' datetime="' + esc(new Date(iso).toISOString()) + '" title="' + esc(absolute) +
-    '" data-relative-time="' + esc(iso) + '">' + esc(fmtDate(iso)) + '</time>';
+    ' datetime="' + esc(normalized) + '" title="' + esc(absolute) +
+    '" data-relative-time="' + esc(normalized) + '">' + esc(fmtDate(normalized)) + '</time>';
 }
 let relativeTimeTimer = null;
 function refreshRelativeTimes(root) {
@@ -3571,9 +3585,8 @@ document.addEventListener('visibilitychange', () => {
   }
 });
 function toLocalInput(iso) {
-  if (!iso) return '';
-  const d = new Date(iso);
-  if (isNaN(d.getTime())) return '';
+  const d = parseTimestamp(iso);
+  if (!d) return '';
   const p = (n) => String(n).padStart(2, '0');
   return d.getFullYear() + '-' + p(d.getMonth() + 1) + '-' + p(d.getDate()) + 'T' + p(d.getHours()) + ':' + p(d.getMinutes());
 }

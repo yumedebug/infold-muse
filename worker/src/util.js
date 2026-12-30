@@ -7,7 +7,7 @@
 
 /** JSON response helper */
 export function json(data, status = 200, extraHeaders = {}) {
-  return new Response(JSON.stringify(data), {
+  return new Response(JSON.stringify(normalizeTimestamps(data)), {
     status,
     headers: { 'Content-Type': 'application/json; charset=utf-8', ...extraHeaders },
   });
@@ -67,4 +67,44 @@ export function readBodyJson(request) {
 export function isSecureRequest(request) {
   const url = new URL(request.url);
   return url.protocol === 'https:' || request.headers.get('x-forwarded-proto') === 'https';
+}
+
+/**
+ * Parse a stored timestamp as an absolute instant.
+ * Worker writes use ISO 8601 with Z, but D1 datetime('now') defaults are
+ * naive UTC strings ("2026-12-30 11:03:25"). A naive date-time is therefore
+ * UTC here, never the viewer's local time and never JST wall-clock time.
+ */
+export function parseTimestamp(value) {
+  if (value == null || value === '') return null;
+  if (value instanceof Date) return Number.isNaN(value.getTime()) ? null : value;
+  if (typeof value === 'number') {
+    const d = new Date(value);
+    return Number.isNaN(d.getTime()) ? null : d;
+  }
+  let text = String(value).trim();
+  if (/^\d{4}-\d{2}-\d{2}[ T]\d{2}:\d{2}(:\d{2}(\.\d+)?)?$/.test(text)) {
+    text = text.replace(' ', 'T') + 'Z';
+  }
+  const d = new Date(text);
+  return Number.isNaN(d.getTime()) ? null : d;
+}
+
+/** Normalize a stored timestamp to ISO 8601 UTC (with Z), or null. */
+export function normalizeTimestamp(value) {
+  const d = parseTimestamp(value);
+  return d ? d.toISOString() : null;
+}
+
+/** Recursively normalize *_at timestamp fields in API payloads. */
+export function normalizeTimestamps(value) {
+  if (Array.isArray(value)) return value.map(normalizeTimestamps);
+  if (!value || typeof value !== 'object') return value;
+  const out = {};
+  for (const [key, v] of Object.entries(value)) {
+    out[key] = key.endsWith('_at') && typeof v === 'string'
+      ? (normalizeTimestamp(v) ?? v)
+      : normalizeTimestamps(v);
+  }
+  return out;
 }

@@ -9,7 +9,7 @@
 //   - cron trigger     scheduled()  -> handleScheduled()
 // ============================================================
 
-import { json, clampInt, nowISO, readBodyJson, slugify, isSecureRequest, jstNow, jstDateStr } from './util.js';
+import { json, clampInt, nowISO, readBodyJson, slugify, isSecureRequest, jstNow, jstDateStr, parseTimestamp, normalizeTimestamp } from './util.js';
 import { OG_IMAGES } from './og-images.js';
 import { OGP_PNG_B64, FAVICON_ICO_B64, ICON_PNG_B64 } from './brand-images.js';
 import {
@@ -167,7 +167,7 @@ async function sitemapResponse(env) {
   const entries = (res.results || []).map((row) => {
     const loc = xmlEscape(SITE_ORIGIN + row.path);
     const lastmod = row.lastmod
-      ? `<lastmod>${xmlEscape(new Date(row.lastmod).toISOString())}</lastmod>`
+      ? `<lastmod>${xmlEscape(normalizeTimestamp(row.lastmod))}</lastmod>`
       : '';
     return `<url><loc>${loc}</loc>${lastmod}</url>`;
   }).join('');
@@ -210,7 +210,7 @@ async function rssResponse(env, categorySlug) {
   const items = (res.results || []).map((a) => {
     const link = `${SITE_ORIGIN}/article/${a.id}`;
     const description = textExcerpt(a.description || a.content) || 'INFOLDの記事を読む';
-    const pubDate = new Date(a.published_at || a.updated_at || Date.now()).toUTCString();
+    const pubDate = (parseTimestamp(a.published_at || a.updated_at) || new Date()).toUTCString();
     return `<item>` +
       `<title>${xmlEscape(a.title || '')}</title>` +
       `<link>${xmlEscape(link)}</link>` +
@@ -258,7 +258,7 @@ async function newsSitemapResponse(env) {
   ).all();
   const entries = (res.results || []).map((a) => {
     const loc = xmlEscape(`${SITE_ORIGIN}/article/${a.id}`);
-    const date = new Date(a.published_at).toISOString();
+    const date = normalizeTimestamp(a.published_at);
     return `<url><loc>${loc}</loc><news:news>` +
       `<news:publication><news:name>INFOLD</news:name><news:language>ja</news:language></news:publication>` +
       `<news:publication_date>${xmlEscape(date)}</news:publication_date>` +
@@ -300,9 +300,9 @@ async function jsonFeedResponse(env) {
       summary: textExcerpt(a.description || a.content),
       content_text: plainText(a.content) || textExcerpt(a.description),
       content_html: markdownToHtml(a.content || a.description || ''),
-      date_published: new Date(a.published_at || a.updated_at || Date.now()).toISOString(),
+      date_published: normalizeTimestamp(a.published_at || a.updated_at) || new Date().toISOString(),
     };
-    if (a.updated_at) item.date_modified = new Date(a.updated_at).toISOString();
+    if (a.updated_at) item.date_modified = normalizeTimestamp(a.updated_at);
     if (a.thumbnail && /^https?:\/\//.test(a.thumbnail)) item.image = a.thumbnail;
     if (a.category) item.tags = [a.category];
     return item;
@@ -423,11 +423,7 @@ async function healthzResponse(env) {
               (SELECT MAX(updated_at) FROM automation_state WHERE status = 'success') AS auto`
     ).first();
     dbOk = true;
-    const iso = (v) => {
-      if (!v) return null;
-      const d = new Date(v);
-      return Number.isNaN(d.getTime()) ? null : d.toISOString();
-    };
+    const iso = normalizeTimestamp;
     latestArticleAt = iso(row && row.latest);
     lastAutoPostAt = iso(row && row.auto);
   } catch (_) { /* dbOk stays false -> 503 */ }
@@ -1621,7 +1617,7 @@ async function adminCreateArticle(env, request) {
     const check = await checkSourceAlive(data.sourceUrl);
     if (!check.ok) { held = check.reason; data.status = 'draft'; }
   }
-  const publishedAt = data.publishedAt || (data.status === 'published' ? nowISO() : null);
+  const publishedAt = normalizeTimestamp(data.publishedAt) || (data.status === 'published' ? nowISO() : null);
   const res = await env.DB.prepare(
     `INSERT INTO articles
        (title, description, content, thumbnail, category, status, featured,
@@ -1656,7 +1652,7 @@ async function adminUpdateArticle(env, request, path) {
     const check = await checkSourceAlive(data.sourceUrl);
     if (!check.ok) { held = check.reason; data.status = 'draft'; }
   }
-  const publishedAt = data.publishedAt || (data.status === 'published' && !existing.published_at ? nowISO() : existing.published_at);
+  const publishedAt = normalizeTimestamp(data.publishedAt) || (data.status === 'published' && !existing.published_at ? nowISO() : normalizeTimestamp(existing.published_at));
   await env.DB.prepare(
     `UPDATE articles SET title=?, description=?, content=?, thumbnail=?, category=?, status=?,
        featured=?, source_url=?, source_name=?, published_at=?, updated_at=? WHERE id=?`
@@ -2017,11 +2013,7 @@ async function buildCardMeta(env, url, path) {
       const ownImage = absoluteImageUrl(article.thumbnail, origin);
       const image = ownImage || categoryOgImage(origin, article.category);
       const canonical = origin + '/article/' + articleMatch[1];
-      const isoOrNull = (v) => {
-        if (!v) return null;
-        const d = new Date(v);
-        return Number.isNaN(d.getTime()) ? null : d.toISOString();
-      };
+      const isoOrNull = normalizeTimestamp;
       const published = isoOrNull(article.published_at);
       const modified = isoOrNull(article.updated_at) || published;
       const jsonLd = {
