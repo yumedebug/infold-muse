@@ -3313,6 +3313,34 @@ html.has-custom-cursor select { cursor: auto !important; }
   img { max-width: 100% !important; }
   .source-box { border: 1px solid #999 !important; background: #fff !important; color: #000 !important; }
 }
+/* ---- 読者UI: 文字サイズ・見出しアンカー・読了プログレス ---- */
+:root { --article-font-size: 17px; --article-line-height: 1.9; }
+.article-main .prose {
+  font-size: var(--article-font-size) !important;
+  line-height: var(--article-line-height) !important;
+  overflow-wrap: anywhere;
+}
+.article-main .prose h2 { font-size: calc(var(--article-font-size) * 1.28) !important; }
+.article-main .prose h3 { font-size: calc(var(--article-font-size) * 1.12) !important; }
+.article-main .prose img, .article-main .prose video { max-width: 100%; height: auto; }
+.article-main .prose pre { max-width: 100%; overflow-x: auto; }
+.article-main .prose table { display: block; max-width: 100%; overflow-x: auto; }
+.reader-text-size { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; margin: 14px 0 0; }
+.reader-text-size-label { display: inline-flex; align-items: center; gap: 6px; color: var(--muted); font-size: 12px; font-weight: 800; letter-spacing: .08em; text-transform: uppercase; }
+.reader-text-size button { min-height: 36px; padding: 6px 12px; border: 1px solid var(--border); background: var(--card); color: var(--muted); font: inherit; font-size: 13px; font-weight: 700; cursor: pointer; }
+.reader-text-size button:hover, .reader-text-size button:focus-visible { color: var(--primary); border-color: var(--primary); outline: 2px solid var(--primary); outline-offset: 2px; }
+.reader-text-size button[aria-pressed="true"] { background: var(--primary); border-color: var(--primary); color: var(--on-primary, #101114); }
+.heading-anchor { display: inline-flex; align-items: center; justify-content: center; width: 30px; height: 30px; margin-left: 8px; padding: 0; border: 1px solid transparent; background: transparent; color: var(--primary); vertical-align: middle; cursor: pointer; opacity: 0; }
+.prose h2:hover .heading-anchor, .prose h3:hover .heading-anchor,
+.prose h2:focus-within .heading-anchor, .prose h3:focus-within .heading-anchor,
+.heading-anchor:focus-visible { opacity: 1; }
+.heading-anchor:focus-visible { border-color: var(--primary); outline: 2px solid var(--primary); outline-offset: 2px; }
+.reading-progress { position: fixed; top: 0; left: 0; right: 0; height: 3px; z-index: 600; background: transparent; pointer-events: none; }
+.reading-progress > span { display: block; height: 100%; background: var(--primary); transform: scaleX(0); transform-origin: left center; transition: transform .12s linear; }
+@media (prefers-reduced-motion: reduce) {
+  .reading-progress > span { transition: none !important; }
+}
+@media print { .reading-progress, .reader-text-size, .heading-anchor { display: none !important; } }
 /* ---- 出典・訂正履歴 / 話題の経緯 / フォロー ---- */
 .trust-box { max-width: 760px; margin: 18px auto 0 0; padding: 16px 20px; background: var(--bg-soft); border: 1px solid var(--border); }
 .trust-box h2 { font-size: 13px; margin: 0 0 10px; letter-spacing: .06em; }
@@ -3443,6 +3471,7 @@ const LUCIDE_PATHS = {
   "copy": "<rect width=\"14\" height=\"14\" x=\"8\" y=\"8\" rx=\"2\" ry=\"2\" /> <path d=\"M4 16c-1.1 0-2-.9-2-2V4c0-1.1.9-2 2-2h10c1.1 0 2 .9 2 2\" />",
   "upload": "<path d=\"M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4\" /> <path d=\"m17 8-5-5-5 5\" /> <path d=\"M12 3v12\" />",
   "bookmark": "<path d=\"m19 21-7-4-7 4V5a2 2 0 0 1 2-2h10a2 2 0 0 1 2 2v16z\" />",
+  "type": "<path d=\"M4 7V4h16v3\" /> <path d=\"M9 20h6\" /> <path d=\"M12 4v16\" />",
 };
 
 /* icon(name, size) -> 統一された Lucide SVG（装飾なので aria-hidden） */
@@ -3492,6 +3521,55 @@ function fmtDate(iso, withTime) {
     : { year: 'numeric', month: 'long', day: 'numeric' };
   return d.toLocaleDateString(locale, opts);
 }
+function relativeTimeText(iso, nowMs) {
+  const d = new Date(iso);
+  if (!iso || isNaN(d.getTime())) return '';
+  const diffMs = (nowMs == null ? Date.now() : nowMs) - d.getTime();
+  // Future timestamps are clock skew, not a future relative label.
+  if (diffMs < 60000) return t('article.justNow');
+  const minutes = Math.floor(diffMs / 60000);
+  const locale = state.lang === 'ja' ? 'ja-JP' : 'en-US';
+  const rtf = new Intl.RelativeTimeFormat(locale, { numeric: 'always', style: 'long' });
+  if (minutes < 60) return rtf.format(-minutes, 'minute');
+  const hours = Math.floor(minutes / 60);
+  if (hours < 24) return rtf.format(-hours, 'hour');
+  return fmtDate(iso);
+}
+function timeHtml(iso, className) {
+  if (!iso || isNaN(new Date(iso).getTime())) return '';
+  const absolute = fmtDate(iso, true);
+  // Initial text stays absolute; refreshRelativeTimes() replaces it on the client.
+  return '<time' + (className ? ' class="' + esc(className) + '"' : '') +
+    ' datetime="' + esc(new Date(iso).toISOString()) + '" title="' + esc(absolute) +
+    '" data-relative-time="' + esc(iso) + '">' + esc(fmtDate(iso)) + '</time>';
+}
+let relativeTimeTimer = null;
+function refreshRelativeTimes(root) {
+  (root || document).querySelectorAll('[data-relative-time]').forEach((el) => {
+    const iso = el.getAttribute('data-relative-time');
+    const text = relativeTimeText(iso);
+    if (text) el.textContent = text;
+    el.setAttribute('title', fmtDate(iso, true));
+  });
+}
+function scheduleRelativeTimes() {
+  if (relativeTimeTimer) { clearTimeout(relativeTimeTimer); relativeTimeTimer = null; }
+  if (document.hidden) return;
+  relativeTimeTimer = setTimeout(() => {
+    relativeTimeTimer = null;
+    if (document.hidden) return;
+    refreshRelativeTimes(document);
+    scheduleRelativeTimes();
+  }, 60000);
+}
+document.addEventListener('visibilitychange', () => {
+  if (document.hidden) {
+    if (relativeTimeTimer) { clearTimeout(relativeTimeTimer); relativeTimeTimer = null; }
+  } else {
+    refreshRelativeTimes(document);
+    scheduleRelativeTimes();
+  }
+});
 function toLocalInput(iso) {
   if (!iso) return '';
   const d = new Date(iso);
@@ -3604,7 +3682,7 @@ const I18N = {
     'bookmarks.removed': 'ブックマークを解除しました',
     'settings.export': '設定を書き出す',
     'settings.import': '設定を読み込む',
-    'settings.desc': 'ブックマーク・フォロー・テーマ設定をJSONで持ち運べます。ログイン情報や通知の購読情報は含まれません。',
+    'settings.desc': 'ブックマーク・フォロー・テーマ・文字サイズ設定をJSONで持ち運べます。ログイン情報や通知の購読情報は含まれません。',
     'settings.exported': '設定を書き出しました',
     'settings.imported': '設定を読み込みました',
     'settings.importInvalid': '読み込めませんでした。INFOLDの設定JSONを選んでください',
@@ -3738,6 +3816,15 @@ const I18N = {
     'article.prev': '前の記事',
     'article.next': '次の記事',
     'article.toc': '目次',
+    'article.justNow': 'たった今',
+    'article.textSize': '文字サイズ',
+    'article.textSizeSmall': '小',
+    'article.textSizeStandard': '標準',
+    'article.textSizeLarge': '大',
+    'article.textSizeXlarge': '特大',
+    'article.copyHeadingLink': '見出しリンクをコピー',
+    'article.headingLinkCopied': '見出しリンクをコピーしました',
+    'article.headingLinkCopyFailed': '見出しリンクをコピーできませんでした',
     'article.noRelated': '関連記事はありません',
     'article.readOriginal': '元記事を読む',
     'article.generated': '生成時刻',
@@ -4014,7 +4101,7 @@ const I18N = {
     'bookmarks.removed': 'Bookmark removed',
     'settings.export': 'Export settings',
     'settings.import': 'Import settings',
-    'settings.desc': 'Move bookmarks, follows and theme as JSON. Login and push subscription data are not included.',
+    'settings.desc': 'Move bookmarks, follows, theme and text size as JSON. Login and push subscription data are not included.',
     'settings.exported': 'Settings exported',
     'settings.imported': 'Settings imported',
     'settings.importInvalid': 'Could not import. Choose an INFOLD settings JSON file.',
@@ -4148,6 +4235,15 @@ const I18N = {
     'article.prev': 'Previous article',
     'article.next': 'Next article',
     'article.toc': 'Contents',
+    'article.justNow': 'just now',
+    'article.textSize': 'Text size',
+    'article.textSizeSmall': 'Small',
+    'article.textSizeStandard': 'Standard',
+    'article.textSizeLarge': 'Large',
+    'article.textSizeXlarge': 'Extra large',
+    'article.copyHeadingLink': 'Copy heading link',
+    'article.headingLinkCopied': 'Heading link copied',
+    'article.headingLinkCopyFailed': 'Could not copy the heading link',
     'article.noRelated': 'No related articles',
     'article.readOriginal': 'Read the original article',
     'article.generated': 'Generated',
@@ -4518,9 +4614,10 @@ async function fillRailNews(currentId) {
       '<span class="rail-news-body">' +
       '<span class="rail-news-cat">' + esc(categoryName(x.category)) + '</span>' +
       '<span class="rail-news-title">' + esc(x.title) + '</span>' +
-      '<span class="rail-news-date">' + esc(fmtDate(x.published_at || x.created_at)) + '</span>' +
+      timeHtml(x.published_at || x.created_at, 'rail-news-date') +
       '</span></a>'
     ).join('');
+  refreshRelativeTimes(box);
 }
 function renderHeader() {
   const header = $('#site-header');
@@ -4856,6 +4953,56 @@ function bookmarkBtn(a, inline) {
     (inline ? '<span>' + esc(t('bookmarks.add')) + '</span>' : '') + '</button>';
 }
 
+/* ---------------- article text size ---------------- */
+const ARTICLE_TEXT_SIZE_KEY = 'infold_article_text_size';
+const ARTICLE_TEXT_SIZES = {
+  small: { fontSize: '15.5px', lineHeight: '1.8' },
+  standard: { fontSize: '17px', lineHeight: '1.9' },
+  large: { fontSize: '19px', lineHeight: '2' },
+  xlarge: { fontSize: '21px', lineHeight: '2.1' },
+};
+function normalizeArticleTextSize(v) {
+  return Object.prototype.hasOwnProperty.call(ARTICLE_TEXT_SIZES, v) ? v : 'standard';
+}
+function loadArticleTextSize() {
+  try { return normalizeArticleTextSize(localStorage.getItem(ARTICLE_TEXT_SIZE_KEY)); }
+  catch (_) { return 'standard'; }
+}
+function applyArticleTextSize(v, persist) {
+  const size = normalizeArticleTextSize(v);
+  const spec = ARTICLE_TEXT_SIZES[size];
+  document.documentElement.dataset.articleTextSize = size;
+  document.documentElement.style.setProperty('--article-font-size', spec.fontSize);
+  document.documentElement.style.setProperty('--article-line-height', spec.lineHeight);
+  if (persist) {
+    try { localStorage.setItem(ARTICLE_TEXT_SIZE_KEY, size); } catch (_) {}
+  }
+  document.querySelectorAll('[data-text-size]').forEach((btn) => {
+    btn.setAttribute('aria-pressed', String(btn.getAttribute('data-text-size') === size));
+  });
+  return size;
+}
+function articleTextSizeHtml() {
+  const current = loadArticleTextSize();
+  const options = [
+    ['small', 'article.textSizeSmall'],
+    ['standard', 'article.textSizeStandard'],
+    ['large', 'article.textSizeLarge'],
+    ['xlarge', 'article.textSizeXlarge'],
+  ];
+  return '<div class="reader-text-size" role="group" aria-label="' + esc(t('article.textSize')) + '">' +
+    '<span class="reader-text-size-label">' + icon('type', 15) + esc(t('article.textSize')) + '</span>' +
+    options.map(([value, key]) =>
+      '<button type="button" data-text-size="' + value + '" aria-pressed="' + String(value === current) + '">' +
+      esc(t(key)) + '</button>').join('') + '</div>';
+}
+function bindArticleTextSize(root) {
+  (root || document).querySelectorAll('[data-text-size]').forEach((btn) => {
+    btn.onclick = () => applyArticleTextSize(btn.getAttribute('data-text-size'), true);
+  });
+  applyArticleTextSize(loadArticleTextSize(), false);
+}
+
 /* ---------------- reader settings export / import ----------------
    Bookmarks + follows + theme only. Never login, push subscription
    endpoints, or point balances (they are not read here at all). */
@@ -4867,6 +5014,7 @@ function exportReaderSettings() {
     read_articles: loadReadArticles().slice(0, 500),
     follows: readFollows(),
     theme: state.theme === 'light' ? 'light' : 'dark',
+    article_text_size: loadArticleTextSize(),
     lang: state.lang === 'en' ? 'en' : 'ja',
   };
   const blob = new Blob([JSON.stringify(data, null, 2)], { type: 'application/json' });
@@ -4878,6 +5026,8 @@ function exportReaderSettings() {
   toast(t('settings.exported'), 'success');
 }
 function sanitizeImportedSettings(raw) {
+  const normalizeArticleTextSize = (v) =>
+    ['small', 'standard', 'large', 'xlarge'].includes(v) ? v : 'standard';
   if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return null;
   if (raw.type !== 'infold-reader-settings' || Number(raw.version) !== 1) return null;
   if (!Array.isArray(raw.bookmarks) || !raw.follows || typeof raw.follows !== 'object') return null;
@@ -4931,12 +5081,17 @@ function sanitizeImportedSettings(raw) {
       readArticles.push({ id, read_at: str(r.read_at, 60) });
     }
   }
+  // Text size is allowlisted; an invalid imported value falls back to standard.
+  const articleTextSize = raw.article_text_size == null ? null
+    : normalizeArticleTextSize(raw.article_text_size);
   if (raw.theme != null && raw.theme !== 'dark' && raw.theme !== 'light') return null;
   if (raw.lang != null && raw.lang !== 'ja' && raw.lang !== 'en') return null;
-  return { bookmarks, read_articles: readArticles, follows: { keywords, categories }, theme: raw.theme || null,
+  return { bookmarks, read_articles: readArticles, follows: { keywords, categories }, theme: raw.theme || null, article_text_size: articleTextSize,
     lang: raw.lang || null, truncatedCount };
 }
-function mergeImportedSettings(curBm, curFollows, data, curRead) {
+function mergeImportedSettings(curBm, curFollows, data, curRead, curArticleTextSize) {
+  const normalizeArticleTextSize = (v) =>
+    ['small', 'standard', 'large', 'xlarge'].includes(v) ? v : 'standard';
   // Existing bookmarks win on duplicate ids: an import must not replace
   // metadata the reader already has with the file's copy.
   const seen = new Set(); const mergedBm = [];
@@ -4959,6 +5114,7 @@ function mergeImportedSettings(curBm, curFollows, data, curRead) {
     + Math.max(0, mergedKw.length - 20)
     + Math.max(0, mergedCat.length - 20);
   return {
+    article_text_size: data.article_text_size || normalizeArticleTextSize(curArticleTextSize),
     bookmarks: mergedBm.slice(0, 200),
     read_articles: mergedRead.slice(0, 500),
     follows: { keywords: mergedKw.slice(0, 20), categories: mergedCat.slice(0, 20) },
@@ -4991,31 +5147,36 @@ async function importReaderSettings(file) {
   if (!data) { toast(t('settings.importInvalid'), 'error'); return; }
   const curBm = loadBookmarks(); const curFollows = readFollows(); const curRead = loadReadArticles();
   const hasExisting = curBm.length > 0 || curFollows.keywords.length > 0 || curFollows.categories.length > 0
-    || curRead.length > 0 || (data.theme && data.theme !== state.theme) || (data.lang && data.lang !== state.lang);
+    || curRead.length > 0 || (data.theme && data.theme !== state.theme) || (data.lang && data.lang !== state.lang)
+    || (data.article_text_size && data.article_text_size !== loadArticleTextSize());
   let mode = 'overwrite';
   if (hasExisting) {
     mode = await importChoiceDialog();
     if (mode === 'cancel') return;
   }
   let bookmarks = data.bookmarks; let follows = data.follows; let readArticles = data.read_articles || [];
+  let articleTextSize = data.article_text_size || 'standard';
+  const curArticleTextSize = loadArticleTextSize();
   // Overwrite also reports items the file itself had over the limits.
   let truncatedCount = data.truncatedCount || 0;
   if (mode === 'merge') {
-    const merged = mergeImportedSettings(curBm, curFollows, data, curRead);
+    const merged = mergeImportedSettings(curBm, curFollows, data, curRead, curArticleTextSize);
     bookmarks = merged.bookmarks; follows = merged.follows; readArticles = merged.read_articles;
+    articleTextSize = merged.article_text_size;
     truncatedCount = merged.truncatedCount;
   }
   let saved = true;
-  try { localStorage.setItem(BOOKMARKS_KEY, JSON.stringify(bookmarks.slice(0, 200))); localStorage.setItem(READ_KEY, JSON.stringify(readArticles.slice(0, 500))); } catch (_) { saved = false; }
+  try { localStorage.setItem(BOOKMARKS_KEY, JSON.stringify(bookmarks.slice(0, 200))); localStorage.setItem(READ_KEY, JSON.stringify(readArticles.slice(0, 500))); localStorage.setItem(ARTICLE_TEXT_SIZE_KEY, articleTextSize); } catch (_) { saved = false; }
   if (saved && !writeFollows(follows)) {
     saved = false;
-    try { localStorage.setItem(BOOKMARKS_KEY, JSON.stringify(curBm)); localStorage.setItem(READ_KEY, JSON.stringify(curRead)); } catch (_) {}
+    try { localStorage.setItem(BOOKMARKS_KEY, JSON.stringify(curBm)); localStorage.setItem(READ_KEY, JSON.stringify(curRead)); localStorage.setItem(ARTICLE_TEXT_SIZE_KEY, curArticleTextSize); } catch (_) {}
   }
   if (!saved) { toast(t('settings.importSaveFailed'), 'error'); return; }
   // Local save is done at this point; a server sync failure must not be
   // reported as a plain success.
   let syncFailed = false;
   try { await syncFollows(follows); } catch (_) { syncFailed = true; }
+  applyArticleTextSize(articleTextSize, false);
   if (data.theme) setTheme(data.theme, true);
   if (data.lang && data.lang !== state.lang) setLang(data.lang);
   if (syncFailed && truncatedCount > 0)
@@ -5036,7 +5197,6 @@ function readingLabel(a) {
 function articleCard(a, opts) {
   opts = opts || {};
   const img = thumbSrc(a.thumbnail);
-  const date = fmtDate(a.published_at || a.created_at);
   const badges = [];
   badges.push('<span class="badge badge-' + esc(a.category || 'other') + '">' + esc(categoryName(a.category)) + '</span>');
   if (a.featured) badges.push('<span class="badge badge-primary">' + icon('star', 12) + esc(t('article.featured')) + '</span>');
@@ -5051,7 +5211,7 @@ function articleCard(a, opts) {
       <h3 class="card-title">${esc(a.title)}</h3>
       ${opts.desc !== false && a.description ? '<p class="card-desc">' + esc(a.description) + '</p>' : ''}
       <div class="card-meta">
-        <time>${esc(date)}</time>
+        ${timeHtml(a.published_at || a.created_at)}
         ${a.source_name ? '<span class="dot"></span><span>' + esc(a.source_name) + '</span>' : ''}
         ${readingLabel(a) ? '<span class="dot"></span><span>' + esc(readingLabel(a)) + '</span>' : ''}
       </div>
@@ -5061,7 +5221,6 @@ function articleCard(a, opts) {
 /** Compact SmartNews-style list row used on all article list pages. */
 function articleRow(a) {
   const img = thumbSrc(a.thumbnail);
-  const date = fmtDate(a.published_at || a.created_at);
   return `
   <a class="feed-item${isReadArticle(a.id) ? ' is-read' : ''}" data-nav="/article/${a.id}">
     <div class="thumb">
@@ -5072,7 +5231,7 @@ function articleRow(a) {
       <div class="feed-meta">
         <span class="badge badge-${esc(a.category || 'other')}">${esc(categoryName(a.category))}</span>
         ${a.source_name ? '<span>' + esc(a.source_name) + '</span>' : ''}
-        <time>${esc(date)}</time>
+        ${timeHtml(a.published_at || a.created_at)}
         ${readingLabel(a) ? '<span>' + esc(readingLabel(a)) + '</span>' : ''}
       </div>
     </div>
@@ -5178,9 +5337,6 @@ function renderContent(text) {
   if (cur.length) blocks.push(cur);
   const parts = blocks.map((block) => {
     const first = block[0];
-    if (first.startsWith('## ')) {
-      return '<h2>' + inlineFormat(first.slice(3)) + '</h2>' + block.slice(1).map((p) => '<p>' + inlineFormat(p) + '</p>').join('');
-    }
     if (block.every((l) => l.startsWith('- ') || l.startsWith('* '))) {
       return '<ul>' + block.map((l) => '<li>' + inlineFormat(l.replace(/^[-*] /, '')) + '</li>').join('') + '</ul>';
     }
@@ -5188,7 +5344,25 @@ function renderContent(text) {
     if (block.length === 1 && /^https?:\/\/\S+$/i.test(first.trim())) {
       return linkCard(first.trim());
     }
-    return '<p>' + block.map(inlineFormat).join('<br>') + '</p>';
+    const out = [];
+    let paragraph = [];
+    const flush = () => {
+      if (paragraph.length) out.push('<p>' + paragraph.map(inlineFormat).join('<br>') + '</p>');
+      paragraph = [];
+    };
+    for (const line of block) {
+      if (line.startsWith('### ')) {
+        flush();
+        out.push('<h3>' + inlineFormat(line.slice(4)) + '</h3>');
+      } else if (line.startsWith('## ')) {
+        flush();
+        out.push('<h2>' + inlineFormat(line.slice(3)) + '</h2>');
+      } else {
+        paragraph.push(line);
+      }
+    }
+    flush();
+    return out.join('');
   });
   return withAdSlots(parts);
 }
@@ -5345,13 +5519,14 @@ function render() {
   renderLock = renderLock
     .then(() => { renderHeader(); renderFooter(); })
     .then(renderNow)
-    .then(() => { enhanceNav(document); adaptHeroContrast(); }).catch((err) => {
+    .then(() => { enhanceNav(document); adaptHeroContrast(); refreshRelativeTimes(document); scheduleRelativeTimes(); }).catch((err) => {
     console.error(err);
     const app = $('#app');
     if (app && !app.childElementCount) app.innerHTML = errorBox(err);
   });
 }
 async function renderNow() {
+  clearReadingProgress();
   closeMenus();
   const { path, query } = parsePath();
   const app = $('#app');
@@ -5464,29 +5639,135 @@ function categoryIntro(slug) {
   const item = CATEGORY_INTRO[slug] || CATEGORY_INTRO.other;
   return state.lang === 'en' ? item.en : item.ja;
 }
-/* 目次: 本文のh2から生成（2つ未満なら出さない） */
+/* 見出しアンカー＋目次: h2/h3に決定的idを付け、目次は従来どおりh2のみ */
+function headingSlug(text) {
+  const slug = String(text || '').normalize('NFKC').toLowerCase()
+    .replace(/[^\p{L}\p{N}]+/gu, '-')
+    .replace(/^-+|-+$/g, '')
+    .slice(0, 60)
+    .replace(/-+$/g, '');
+  return slug || 'section';
+}
+function reducedMotion() {
+  return !!(window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches);
+}
+async function copyTextToClipboard(text) {
+  try {
+    if (navigator.clipboard && window.isSecureContext) {
+      await navigator.clipboard.writeText(text);
+      return true;
+    }
+    const ta = document.createElement('textarea');
+    ta.value = text;
+    ta.setAttribute('readonly', '');
+    ta.style.position = 'fixed';
+    ta.style.top = '-1000px';
+    ta.style.opacity = '0';
+    document.body.appendChild(ta);
+    ta.select();
+    const ok = document.execCommand('copy');
+    ta.remove();
+    return ok;
+  } catch (_) { return false; }
+}
+function scrollToHeading(id, smooth) {
+  const target = document.getElementById(id);
+  if (!target) return false;
+  target.scrollIntoView({ behavior: smooth && !reducedMotion() ? 'smooth' : 'auto', block: 'start' });
+  return true;
+}
 function buildToc(app) {
   const prose = $('.prose', app);
   if (!prose) return;
   const old = $('.article-toc', app);
   if (old) old.remove();
-  const heads = $$('h2', prose);
-  if (heads.length < 2) return;
-  heads.forEach((h, i) => { h.id = 'toc-' + (i + 1); h.style.scrollMarginTop = '90px'; });
-  const nav = document.createElement('nav');
-  nav.className = 'article-toc';
-  nav.setAttribute('aria-label', t('article.toc'));
-  nav.style.cssText = 'border:1px solid var(--border);padding:16px 20px;margin:0 0 28px';
-  nav.innerHTML = '<div style="font-weight:700;margin-bottom:10px">' + esc(t('article.toc')) + '</div>' +
-    heads.map((h, i) => '<a href="#" data-toc="' + (i + 1) + '" style="display:block;padding:4px 0;color:var(--muted)">' + esc(h.textContent) + '</a>').join('');
-  nav.addEventListener('click', (e) => {
-    const a = e.target.closest('[data-toc]');
-    if (!a) return;
-    e.preventDefault();
-    const target = document.getElementById('toc-' + a.dataset.toc);
-    if (target) target.scrollIntoView({ behavior: 'smooth', block: 'start' });
+  const heads = $$('h2, h3', prose);
+  const used = new Map();
+  heads.forEach((h) => {
+    h.querySelectorAll('.heading-anchor').forEach((btn) => btn.remove());
+    const base = headingSlug(h.textContent);
+    const count = (used.get(base) || 0) + 1;
+    used.set(base, count);
+    h.id = count === 1 ? base : base + '-' + count;
+    h.style.scrollMarginTop = '90px';
+    const btn = document.createElement('button');
+    btn.type = 'button';
+    btn.className = 'heading-anchor';
+    btn.setAttribute('data-heading-anchor', h.id);
+    btn.setAttribute('aria-label', t('article.copyHeadingLink') + ': ' + h.textContent.trim());
+    btn.title = t('article.copyHeadingLink');
+    btn.innerHTML = icon('link', 15);
+    btn.onclick = async (e) => {
+      e.preventDefault();
+      e.stopPropagation();
+      const url = CANONICAL_ORIGIN + location.pathname + location.search + '#' + encodeURIComponent(h.id);
+      const ok = await copyTextToClipboard(url);
+      toast(ok ? t('article.headingLinkCopied') : t('article.headingLinkCopyFailed'), ok ? 'success' : 'error');
+      if (ok && !useHash) history.replaceState({}, '', location.pathname + location.search + '#' + encodeURIComponent(h.id));
+    };
+    h.appendChild(btn);
   });
-  prose.parentNode.insertBefore(nav, prose);
+  const tocHeads = heads.filter((h) => h.tagName === 'H2');
+  if (tocHeads.length >= 2) {
+    const nav = document.createElement('nav');
+    nav.className = 'article-toc';
+    nav.setAttribute('aria-label', t('article.toc'));
+    nav.style.cssText = 'border:1px solid var(--border);padding:16px 20px;margin:0 0 28px';
+    nav.innerHTML = '<div style="font-weight:700;margin-bottom:10px">' + esc(t('article.toc')) + '</div>' +
+      tocHeads.map((h) => '<a href="#' + esc(encodeURIComponent(h.id)) + '" data-toc="' + esc(h.id) + '" style="display:block;padding:4px 0;color:var(--muted)">' +
+        esc(h.textContent.replace(/\s+$/, '')) + '</a>').join('');
+    nav.addEventListener('click', (e) => {
+      const a = e.target.closest('[data-toc]');
+      if (!a) return;
+      e.preventDefault();
+      const id = a.getAttribute('data-toc');
+      if (!useHash) history.replaceState({}, '', location.pathname + location.search + '#' + encodeURIComponent(id));
+      scrollToHeading(id, true);
+    });
+    prose.parentNode.insertBefore(nav, prose);
+  }
+  if (!useHash && location.hash.length > 1) {
+    let id = location.hash.slice(1);
+    try { id = decodeURIComponent(id); } catch (_) {}
+    requestAnimationFrame(() => scrollToHeading(id, false));
+  }
+}
+let readingProgressCleanup = null;
+function clearReadingProgress() {
+  if (readingProgressCleanup) { readingProgressCleanup(); readingProgressCleanup = null; }
+  document.querySelectorAll('.reading-progress').forEach((el) => el.remove());
+}
+function setupReadingProgress(app) {
+  clearReadingProgress();
+  const prose = $('.prose', app);
+  if (!prose) return;
+  const bar = document.createElement('div');
+  bar.className = 'reading-progress';
+  bar.setAttribute('aria-hidden', 'true');
+  bar.innerHTML = '<span></span>';
+  document.body.appendChild(bar);
+  const fill = bar.firstElementChild;
+  let ticking = false;
+  const update = () => {
+    ticking = false;
+    const current = $('.prose', app);
+    if (!current || !document.body.contains(bar)) return;
+    const rect = current.getBoundingClientRect();
+    const start = window.scrollY + rect.top - window.innerHeight * 0.35;
+    const total = Math.max(1, current.offsetHeight - window.innerHeight * 0.35);
+    const progress = Math.min(1, Math.max(0, (window.scrollY - start) / total));
+    fill.style.transform = 'scaleX(' + progress + ')';
+  };
+  const onScroll = () => {
+    if (!ticking) { ticking = true; requestAnimationFrame(update); }
+  };
+  window.addEventListener('scroll', onScroll, { passive: true });
+  window.addEventListener('resize', onScroll, { passive: true });
+  readingProgressCleanup = () => {
+    window.removeEventListener('scroll', onScroll);
+    window.removeEventListener('resize', onScroll);
+  };
+  update();
 }
 /* 読了時間の目安（日本語は1分あたり約450字で計算） */
 function readingMinutes(text) {
@@ -5497,7 +5778,7 @@ function latestItem(a, i) {
   const rank = String((Number(i) || 0) + 1).padStart(2, '0');
   return `<a class="latest-item" data-nav="/article/${a.id}">
     <span class="rank">${rank}</span>
-    <div><h3>${esc(a.title)}</h3><time>${esc(fmtDate(a.published_at || a.created_at))}</time></div>
+    <div><h3>${esc(a.title)}</h3>${timeHtml(a.published_at || a.created_at)}</div>
     <div class="thumb"><img loading="lazy" decoding="async" width="200" height="200" src="${esc(thumbSrc(a.thumbnail))}" alt="" onerror="__infoldImgFail(this)"></div>
   </a>`;
 }
@@ -5578,7 +5859,7 @@ async function renderHome(app) {
               ${hero.description ? '<p>' + esc(hero.description) + '</p>' : ''}
               <div class="hero-feature-foot">
                 <span class="btn btn-primary">${esc(t('home.readStory'))} ${icon('arrow-right', 14)}</span>
-                <time>${esc(fmtDate(hero.published_at || hero.created_at))}</time>
+                ${timeHtml(hero.published_at || hero.created_at)}
               </div>
             </div>
           </a>
@@ -5729,6 +6010,7 @@ async function loadMoreArticles() {
   } catch (err) {
     if (st.page === 1) grid.innerHTML = errorBox(err);
     wrap.innerHTML = '';
+    refreshRelativeTimes(grid);
   } finally {
     st.loading = false;
   }
@@ -5758,7 +6040,7 @@ async function renderArticleDetail(app, id) {
           </div>
           <h1>${esc(a.title)}</h1>
           <div class="meta">
-            <span>${esc(t('article.published'))}: <strong>${esc(fmtDate(a.published_at || a.created_at))}</strong></span>
+            <span>${esc(t('article.published'))}: <strong>${timeHtml(a.published_at || a.created_at)}</strong></span>
             ${a.source_name ? '<span class="sep"></span><span>' + esc(t('article.source')) + ': <strong>' + esc(a.source_name) + '</strong></span>' : ''}
             ${a.generated_at ? '<span class="sep"></span><span>' + esc(t('article.generated')) + ': <strong>' + esc(fmtDate(a.generated_at, true)) + '</strong></span>' : ''}
             <span class="sep"></span><span>${esc(t('article.readTime', { n: readingMinutes(a.content) }))}</span>
@@ -5778,6 +6060,7 @@ async function renderArticleDetail(app, id) {
             ${bookmarkBtn(a, true)}
           </div>
         </div>
+        ${articleTextSizeHtml()}
         <div class="article-body">
           <div class="article-main">
             <div class="prose">${renderContent(a.content)}</div>
@@ -5801,7 +6084,7 @@ async function renderArticleDetail(app, id) {
           <aside class="article-rail" aria-label="Article info">
             <div class="spec">
               <div class="spec-row"><span class="spec-k">Category</span><span class="spec-v">${esc(categoryName(a.category))}</span></div>
-              <div class="spec-row"><span class="spec-k">Published</span><span class="spec-v">${esc(fmtDate(a.published_at || a.created_at))}</span></div>
+              <div class="spec-row"><span class="spec-k">Published</span><span class="spec-v">${timeHtml(a.published_at || a.created_at)}</span></div>
               <div class="spec-row"><span class="spec-k">Read</span><span class="spec-v">${readingMinutes(a.content)} min</span></div>
             </div>
             <div class="rail-news" id="rail-news"></div>
@@ -5828,8 +6111,8 @@ async function renderArticleDetail(app, id) {
         <div class="section-head"><h2 class="section-title">${esc(t('article.topic'))}</h2></div>
         ${res.topic.change ? '<div class="topic-change"><strong>' + esc(t('article.topicChange')) + '</strong><br>' + esc(res.topic.change) + '</div>' : ''}
         <ol class="topic-timeline">
-          ${res.topic.articles.map((r) => '<li><time>' + esc(fmtDate(r.published_at || r.created_at, true)) + '</time><a data-nav="/article/' + r.id + '">' + esc(r.title) + '</a></li>').join('')}
-          <li><time>${esc(fmtDate(a.published_at || a.created_at, true))}</time><span>${esc(a.title)}</span></li>
+          ${res.topic.articles.map((r) => '<li>' + timeHtml(r.published_at || r.created_at) + '<a data-nav="/article/' + r.id + '">' + esc(r.title) + '</a></li>').join('')}
+          <li>${timeHtml(a.published_at || a.created_at)}<span>${esc(a.title)}</span></li>
         </ol>
       </section>` : ''}
       ${res.related && res.related.length ? `
@@ -5840,7 +6123,9 @@ async function renderArticleDetail(app, id) {
         <div class="grid grid-3">${res.related.map((r) => articleCard(r)).join('')}</div>
       </section>` : ''}
     </div>`;
+    bindArticleTextSize(app);
     buildToc(app);
+    setupReadingProgress(app);
     hydrateLinkCards(app);
     injectMeax(app);
     markArticleRead(a.id);
@@ -5877,6 +6162,7 @@ async function maybeTranslateArticle(app, a) {
   const prose = $('.prose', app);
   if (prose) prose.innerHTML = renderContent(translated);
   buildToc(app);
+  setupReadingProgress(app);
   // Re-hydrate any OGP link cards created by the translated text.
   hydrateLinkCards(app);
   injectMeax(app);
@@ -5891,6 +6177,7 @@ async function maybeTranslateArticle(app, a) {
       const p = $('.prose', app);
       if (p) p.innerHTML = renderContent(a.content);
       buildToc(app);
+      setupReadingProgress(app);
       injectMeax(p);
       btn.remove();
     };
@@ -7947,6 +8234,7 @@ window.addEventListener('orientationchange', () => setTimeout(detectDevice, 200)
 
 /* ---------------- init ---------------- */
 document.documentElement.lang = state.lang;
+applyArticleTextSize(loadArticleTextSize(), false);
 initTheme();
 renderHeader();
 renderFooter();
