@@ -95,7 +95,11 @@
     // 503 修理中 page (/admin, /api/admin/*, /healthz, webhook and cron
     // keep working). Set back to "false" and redeploy to reopen.
     // INFOLD 3.0 年明けアップデート準備のため 2026-12-31 に有効化。
-    "MAINTENANCE_MODE": "true"
+    // Turnstile設定完了に伴い 2027-01-01 に解除。
+    "MAINTENANCE_MODE": "false",
+    // Turnstile site key (public) for the comment form only.
+    // The secret key is stored as the TURNSTILE_SECRET_KEY secret.
+    "TURNSTILE_SITE_KEY": "0x4AAAAAAHLTSphHaB0D8QgP"
   },
 
   "observability": {
