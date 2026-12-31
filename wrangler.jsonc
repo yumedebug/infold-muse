@@ -90,7 +90,12 @@
     "BILLING_ENABLED": "false",
     // Buy Me a Coffee support flow switch. "false" hides the banner
     // and buttons (code and click counting kept); default shown.
-    "SUPPORT_ENABLED": "true"
+    "SUPPORT_ENABLED": "true",
+    // Maintenance switch. "true" = reader pages + public APIs return the
+    // 503 修理中 page (/admin, /api/admin/*, /healthz, webhook and cron
+    // keep working). Set back to "false" and redeploy to reopen.
+    // INFOLD 3.0 年明けアップデート準備のため 2026-12-31 に有効化。
+    "MAINTENANCE_MODE": "true"
   },
 
   "observability": {

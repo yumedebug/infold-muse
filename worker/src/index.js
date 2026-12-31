@@ -9,7 +9,7 @@
 //   - cron trigger     scheduled()  -> handleScheduled()
 // ============================================================
 
-import { json, clampInt, nowISO, readBodyJson, slugify, isSecureRequest, jstNow, jstDateStr, parseTimestamp, normalizeTimestamp } from './util.js';
+import { json, clampInt, nowISO, readBodyJson, slugify, isSecureRequest, jstNow, jstDateStr } from './util.js';
 import { OG_IMAGES } from './og-images.js';
 import { OGP_PNG_B64, FAVICON_ICO_B64, ICON_PNG_B64 } from './brand-images.js';
 import {
@@ -167,7 +167,7 @@ async function sitemapResponse(env) {
   const entries = (res.results || []).map((row) => {
     const loc = xmlEscape(SITE_ORIGIN + row.path);
     const lastmod = row.lastmod
-      ? `<lastmod>${xmlEscape(normalizeTimestamp(row.lastmod))}</lastmod>`
+      ? `<lastmod>${xmlEscape(new Date(row.lastmod).toISOString())}</lastmod>`
       : '';
     return `<url><loc>${loc}</loc>${lastmod}</url>`;
   }).join('');
@@ -210,7 +210,7 @@ async function rssResponse(env, categorySlug) {
   const items = (res.results || []).map((a) => {
     const link = `${SITE_ORIGIN}/article/${a.id}`;
     const description = textExcerpt(a.description || a.content) || 'INFOLDの記事を読む';
-    const pubDate = (parseTimestamp(a.published_at || a.updated_at) || new Date()).toUTCString();
+    const pubDate = new Date(a.published_at || a.updated_at || Date.now()).toUTCString();
     return `<item>` +
       `<title>${xmlEscape(a.title || '')}</title>` +
       `<link>${xmlEscape(link)}</link>` +
@@ -258,7 +258,7 @@ async function newsSitemapResponse(env) {
   ).all();
   const entries = (res.results || []).map((a) => {
     const loc = xmlEscape(`${SITE_ORIGIN}/article/${a.id}`);
-    const date = normalizeTimestamp(a.published_at);
+    const date = new Date(a.published_at).toISOString();
     return `<url><loc>${loc}</loc><news:news>` +
       `<news:publication><news:name>INFOLD</news:name><news:language>ja</news:language></news:publication>` +
       `<news:publication_date>${xmlEscape(date)}</news:publication_date>` +
@@ -300,9 +300,9 @@ async function jsonFeedResponse(env) {
       summary: textExcerpt(a.description || a.content),
       content_text: plainText(a.content) || textExcerpt(a.description),
       content_html: markdownToHtml(a.content || a.description || ''),
-      date_published: normalizeTimestamp(a.published_at || a.updated_at) || new Date().toISOString(),
+      date_published: new Date(a.published_at || a.updated_at || Date.now()).toISOString(),
     };
-    if (a.updated_at) item.date_modified = normalizeTimestamp(a.updated_at);
+    if (a.updated_at) item.date_modified = new Date(a.updated_at).toISOString();
     if (a.thumbnail && /^https?:\/\//.test(a.thumbnail)) item.image = a.thumbnail;
     if (a.category) item.tags = [a.category];
     return item;
@@ -423,7 +423,11 @@ async function healthzResponse(env) {
               (SELECT MAX(updated_at) FROM automation_state WHERE status = 'success') AS auto`
     ).first();
     dbOk = true;
-    const iso = normalizeTimestamp;
+    const iso = (v) => {
+      if (!v) return null;
+      const d = new Date(v);
+      return Number.isNaN(d.getTime()) ? null : d.toISOString();
+    };
     latestArticleAt = iso(row && row.latest);
     lastAutoPostAt = iso(row && row.auto);
   } catch (_) { /* dbOk stays false -> 503 */ }
@@ -853,6 +857,82 @@ async function pageRouteExists(env, path) {
   return true;
 }
 
+
+// ============================================================
+// Maintenance mode (INFOLD 3.0 年明けアップデート準備)
+// 切替は wrangler.jsonc の vars.MAINTENANCE_MODE 1か所のみ。
+// "true" の間、読者向けページと公開APIは 503 の修理中表示を返し、
+// /admin・/api/admin/*・/healthz・Stripe webhook・cron(自動投稿/Push)は
+// 従来どおり動く。戻すときは "false" にして再deployするだけ。
+// ============================================================
+function maintenanceHtml() {
+  return `<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex">
+<title>修理中 | INFOLD</title>
+<link rel="icon" href="/favicon.ico">
+<style>
+  :root{color-scheme:dark light;--bg:#101114;--fg:#f2f3f4;--mut:#a7adb5;--card:#17191d;--line:#2a2d33;--green:#83C441}
+  @media (prefers-color-scheme:light){:root{--bg:#ffffff;--fg:#14161a;--mut:#5b6169;--card:#ffffff;--line:#d8dbdf;--green:#6EAA35}}
+  *{box-sizing:border-box}
+  body{margin:0;min-height:100svh;display:grid;place-items:center;background:var(--bg);color:var(--fg);
+    font-family:"Hiragino Kaku Gothic ProN","Yu Gothic UI","Noto Sans JP",system-ui,sans-serif;padding:24px}
+  main{max-width:560px;width:100%;text-align:center;border:1px solid var(--line);border-radius:16px;
+    background:var(--card);padding:48px 32px}
+  .logo{width:64px;height:64px;margin:0 auto 20px;border-radius:14px;background:#83C441;color:#101114;
+    display:grid;place-items:center;font-size:38px;font-weight:800;line-height:1}
+  .gear{color:var(--green);margin-bottom:8px}
+  h1{font-size:32px;margin:8px 0 12px;letter-spacing:.02em}
+  p{color:var(--mut);line-height:1.9;margin:0}
+  .next{margin-top:20px;padding-top:20px;border-top:1px solid var(--line);color:var(--fg);font-weight:700}
+  .next span{color:var(--green)}
+</style>
+</head>
+<body>
+<main>
+  <div class="logo" aria-hidden="true">N</div>
+  <div class="gear" aria-hidden="true">
+    <svg width="34" height="34" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3.2"/><path d="M19.4 15a1.7 1.7 0 0 0 .34 1.87l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06A1.7 1.7 0 0 0 15 19.4a1.7 1.7 0 0 0-1 1.55V21a2 2 0 1 1-4 0v-.09A1.7 1.7 0 0 0 9 19.4a1.7 1.7 0 0 0-1.87.34l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06A1.7 1.7 0 0 0 4.6 15a1.7 1.7 0 0 0-1.55-1H3a2 2 0 1 1 0-4h.09A1.7 1.7 0 0 0 4.6 9a1.7 1.7 0 0 0-.34-1.87l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06A1.7 1.7 0 0 0 9 4.6a1.7 1.7 0 0 0 1-1.55V3a2 2 0 1 1 4 0v.09a1.7 1.7 0 0 0 1 1.51 1.7 1.7 0 0 0 1.87-.34l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06A1.7 1.7 0 0 0 19.4 9c.24.6.86 1 1.51 1H21a2 2 0 1 1 0 4h-.09a1.7 1.7 0 0 0-1.51 1z"/></svg>
+  </div>
+  <h1>修理中</h1>
+  <p>INFOLDは現在、修理・アップデート作業中です。<br>ご不便をおかけしますが、しばらくお待ちください。</p>
+  <p class="next">年明けに <span>INFOLD 3.0</span> 大幅アップデート予定</p>
+</main>
+</body>
+</html>`;
+}
+
+function maintenanceResponse(request, path) {
+  const headers = { 'Cache-Control': 'no-store', 'Retry-After': '3600' };
+  if (path.startsWith('/api')) {
+    return new Response(JSON.stringify({ error: 'maintenance', message: 'INFOLD is under maintenance.' }), {
+      status: 503,
+      headers: { ...headers, 'Content-Type': 'application/json; charset=utf-8' },
+    });
+  }
+  return new Response(request.method === 'HEAD' ? null : maintenanceHtml(), {
+    status: 503,
+    headers: { ...headers, 'Content-Type': 'text/html; charset=utf-8' },
+  });
+}
+
+/** Paths that stay available while MAINTENANCE_MODE is on. */
+function maintenanceExempt(path, method) {
+  if (path === '/healthz' || path === '/robots.txt') return true;
+  if (path === '/.well-known/security.txt' || path === '/.well-known/assetlinks.json') return true;
+  if (path === '/sw.js' || path === '/manifest.json') return true;
+  if (path === '/favicon.ico' || path === '/ogp.png' || ICON_PNG_B64[path]) return true;
+  if (/^\/og\/[a-z]+\.png$/.test(path)) return true;
+  if (path === '/admin' || path.startsWith('/admin/')) return true;
+  if (path === '/api/admin' || path.startsWith('/api/admin/')) return true;
+  if (method === 'POST' && path === '/api/billing/webhook') return true;
+  if (method === 'POST' && path === '/csp-report') return true;
+  return false;
+}
+
 async function handleFetch(request, env, ctx) {
   const url = new URL(request.url);
   const path = url.pathname;
@@ -875,6 +955,11 @@ async function handleFetch(request, env, ctx) {
     : resp;
 
   try {
+    // ---- maintenance mode (see MAINTENANCE_MODE in wrangler.jsonc) ----
+    if (env.MAINTENANCE_MODE === 'true' && !maintenanceExempt(path, method)) {
+      return maintenanceResponse(request, path);
+    }
+
     // ---- brand images (Worker-served; see brand-images.js) ----
     if (readOnly && (path === '/ogp.png' || path === '/favicon.ico')) {
       const isOgp = path === '/ogp.png';
@@ -1617,7 +1702,7 @@ async function adminCreateArticle(env, request) {
     const check = await checkSourceAlive(data.sourceUrl);
     if (!check.ok) { held = check.reason; data.status = 'draft'; }
   }
-  const publishedAt = normalizeTimestamp(data.publishedAt) || (data.status === 'published' ? nowISO() : null);
+  const publishedAt = data.publishedAt || (data.status === 'published' ? nowISO() : null);
   const res = await env.DB.prepare(
     `INSERT INTO articles
        (title, description, content, thumbnail, category, status, featured,
@@ -1652,7 +1737,7 @@ async function adminUpdateArticle(env, request, path) {
     const check = await checkSourceAlive(data.sourceUrl);
     if (!check.ok) { held = check.reason; data.status = 'draft'; }
   }
-  const publishedAt = normalizeTimestamp(data.publishedAt) || (data.status === 'published' && !existing.published_at ? nowISO() : normalizeTimestamp(existing.published_at));
+  const publishedAt = data.publishedAt || (data.status === 'published' && !existing.published_at ? nowISO() : existing.published_at);
   await env.DB.prepare(
     `UPDATE articles SET title=?, description=?, content=?, thumbnail=?, category=?, status=?,
        featured=?, source_url=?, source_name=?, published_at=?, updated_at=? WHERE id=?`
@@ -2013,7 +2098,11 @@ async function buildCardMeta(env, url, path) {
       const ownImage = absoluteImageUrl(article.thumbnail, origin);
       const image = ownImage || categoryOgImage(origin, article.category);
       const canonical = origin + '/article/' + articleMatch[1];
-      const isoOrNull = normalizeTimestamp;
+      const isoOrNull = (v) => {
+        if (!v) return null;
+        const d = new Date(v);
+        return Number.isNaN(d.getTime()) ? null : d.toISOString();
+      };
       const published = isoOrNull(article.published_at);
       const modified = isoOrNull(article.updated_at) || published;
       const jsonLd = {
