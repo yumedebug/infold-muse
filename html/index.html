@@ -3533,8 +3533,8 @@ img, video { max-width: 100%; }
    7.1 ヘッダーナビ折り返し防止（2027-01-01）
    - ナビと言語切替は絶対に折り返さない
    - ラベル短縮（最新/保存/あとで/JP/EN）＋間隔を詰める
-   - 収まらない幅ではカテゴリ直行（AI/IT/ITFIS）から隠す
-     （カテゴリドロップダウンとモバイルメニューに残る）
+   - カテゴリ直行（AI/IT/ITFIS）は置かない
+     （カテゴリドロップダウンとモバイルメニューにあるため）
    ===================================================== */
 .header-inner { gap: 18px; }
 .brand, .header-actions { flex: none; }
@@ -3549,7 +3549,6 @@ img, video { max-width: 100%; }
 .lang-switch button { padding: 7px 8px; }
 .ticker-label { white-space: nowrap; }
 @media (max-width: 1280px) {
-  .main-nav .nav-optional { display: none; }
   .header-inner { gap: 12px; }
   .site-header .main-nav .nav-link,
   .site-header .main-nav .dropdown > .nav-link { padding: 0 8px !important; }
@@ -4840,9 +4839,6 @@ function renderHeader() {
   const header = $('#site-header');
   const nowPath = currentPath();
   const inCategory = nowPath.startsWith('/category/') || nowPath === '/itfis';
-  const activeCat = nowPath.startsWith('/category/')
-    ? decodeURIComponent(nowPath.slice('/category/'.length))
-    : (nowPath === '/itfis' ? 'itfis' : '');
   header.innerHTML = `
   <div class="util-bar">
     <div class="container util-inner">
@@ -4867,9 +4863,6 @@ function renderHeader() {
         </button>
         <div class="dropdown-menu" id="cat-menu" role="menu"></div>
       </div>
-      <a class="nav-link nav-optional ${activeCat === 'ai' ? 'active' : ''}" data-nav="/category/ai">${esc(t('nav.ai'))}</a>
-      <a class="nav-link nav-optional ${activeCat === 'it' ? 'active' : ''}" data-nav="/category/it">${esc(t('nav.it'))}</a>
-      <a class="nav-link nav-optional ${activeCat === 'itfis' ? 'active' : ''}" data-nav="/itfis">${esc(t('nav.itfis'))}</a>
       <a class="nav-link ${nowPath === '/bookmarks' ? 'active' : ''}" data-nav="/bookmarks" title="${esc(t('nav.bookmarks'))}">${esc(t('nav.bookmarksShort'))}</a>
       <a class="nav-link ${nowPath === '/foryou' ? 'active' : ''}" data-nav="/foryou">For You</a>
       <a class="nav-link ${(nowPath === '/digest' || nowPath === '/weekly') ? 'active' : ''}" data-nav="/digest">${esc(v3t('ダイジェスト', 'Digest'))}</a>
