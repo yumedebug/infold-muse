@@ -376,11 +376,22 @@ export const RSS_HEALTH_TABLE_SQL = `CREATE TABLE IF NOT EXISTS rss_source_healt
   error TEXT,
   checked_at TEXT NOT NULL
 )`;
+let rssHealthEnsured = false;
+let rssHealthPrunedAt = 0;
 export async function ensureRssHealthTable(env) {
-  await env.DB.prepare(RSS_HEALTH_TABLE_SQL).run();
-  await env.DB.prepare(
-    "DELETE FROM rss_source_health WHERE datetime(checked_at) < datetime('now','-7 days')"
-  ).run();
+  // CREATE once per isolate and prune at most hourly, instead of on
+  // every source record and every self-check GET.
+  if (!rssHealthEnsured) {
+    await env.DB.prepare(RSS_HEALTH_TABLE_SQL).run();
+    rssHealthEnsured = true;
+  }
+  const now = Date.now();
+  if (now - rssHealthPrunedAt >= 60 * 60 * 1000) {
+    rssHealthPrunedAt = now;
+    await env.DB.prepare(
+      "DELETE FROM rss_source_health WHERE datetime(checked_at) < datetime('now','-7 days')"
+    ).run();
+  }
 }
 async function recordRssHealth(env, row) {
   if (!env || !env.DB) return;

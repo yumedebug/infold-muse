@@ -56,7 +56,7 @@ CREATE INDEX IF NOT EXISTS idx_comment_reports_comment
 -- ------------------------------------------------------------
 -- reactions: one reaction of a given kind per identity per article.
 -- Identity is either a logged-in reader (reader_id) or an anonymous
--- visitor (anon_key = SHA-256 of IP + User-Agent; raw IP never stored).
+-- visitor (anon_key = SHA-256 of IP only; raw IP never stored).
 -- Exactly one of the two must be set. The two UNIQUE constraints rely
 -- on SQLite treating NULLs as distinct, so reader rows never collide
 -- with anon rows.

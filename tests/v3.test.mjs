@@ -539,9 +539,10 @@ dbTest('admin comments: list with reports, hide, delete', async () => {
   sqlite.prepare(
     "INSERT INTO comments (id, article_id, reader_id, body, status, created_at) VALUES (20, 1, 1, '管理対象', 'published', ?)"
   ).run(new Date().toISOString());
-  await callV3(env, '/api/v3/comments/20/report', {
-    method: 'POST', cookie: readerCookie, body: { reason: 'x' },
-  });
+  // Own comments cannot be reported, so seed another reader's report.
+  sqlite.prepare(
+    "INSERT INTO comment_reports (comment_id, reader_id, reason, created_at) VALUES (20, 2, 'x', ?)"
+  ).run(new Date().toISOString());
 
   let resp = await callAdmin(env, '/api/admin/comments');
   const text = await resp.text();
@@ -578,4 +579,80 @@ dbTest('unknown v3 routes return null; ensureV3Tables is idempotent', async () =
   assert.equal(await callAdmin(env, '/api/admin/comments/abc'), null);
   await ensureV3Tables(env);
   await ensureV3Tables(env);
+});
+
+dbTest('report: own and hidden comments rejected', async () => {
+  const { env, sqlite, readerCookie } = await makeEnv({ turnstileSecret: 'secret' });
+  await ensureV3Tables(env);
+  const ins = sqlite.prepare(
+    "INSERT INTO comments (id, article_id, reader_id, body, status, created_at) VALUES (?, 1, ?, 'x', ?, ?)"
+  );
+  ins.run(30, 1, 'published', new Date().toISOString());
+  ins.run(31, 2, 'hidden', new Date().toISOString());
+  assert.equal(
+    (await callV3(env, '/api/v3/comments/30/report', { method: 'POST', cookie: readerCookie, body: {} })).status,
+    403
+  );
+  assert.equal(
+    (await callV3(env, '/api/v3/comments/31/report', { method: 'POST', cookie: readerCookie, body: {} })).status,
+    404
+  );
+});
+
+dbTest('comments: pagination limit/offset/total/nextOffset', async () => {
+  const { env, sqlite } = await makeEnv();
+  await ensureV3Tables(env);
+  const ins = sqlite.prepare(
+    "INSERT INTO comments (article_id, reader_id, body, status, created_at) VALUES (1, 2, ?, 'published', ?)"
+  );
+  for (let i = 0; i < 5; i++) ins.run(`c${i}`, new Date().toISOString());
+  let data = await (await callV3(env, '/api/v3/articles/1/comments?limit=2&offset=0')).json();
+  assert.equal(data.comments.length, 2);
+  assert.equal(data.total, 5);
+  assert.equal(data.nextOffset, 2);
+  data = await (await callV3(env, '/api/v3/articles/1/comments?limit=2&offset=4')).json();
+  assert.equal(data.comments.length, 1);
+  assert.equal(data.nextOffset, null);
+  data = await (await callAdmin(env, '/api/admin/comments?limit=2&offset=2')).json();
+  assert.equal(data.comments.length, 2);
+  assert.equal(data.total, 5);
+  assert.equal(data.nextOffset, 4);
+});
+
+dbTest('reactions: UA rotation does not mint a new anon identity', async () => {
+  const { env } = await makeEnv();
+  const h1 = { 'CF-Connecting-IP': '203.0.113.9', 'User-Agent': 'UA-One' };
+  const h2 = { 'CF-Connecting-IP': '203.0.113.9', 'User-Agent': 'UA-Two-Rotated' };
+  let data = await (await callV3(env, '/api/v3/articles/1/reactions', {
+    method: 'POST', headers: h1, body: { kind: 'like' },
+  })).json();
+  assert.equal(data.counts.like, 1);
+  data = await (await callV3(env, '/api/v3/articles/1/reactions', { headers: h2 })).json();
+  assert.deepEqual(data.mine, ['like']);
+  data = await (await callV3(env, '/api/v3/articles/1/reactions', {
+    method: 'POST', headers: h2, body: { kind: 'like' },
+  })).json();
+  assert.equal(data.active, false);
+  assert.equal(data.counts.like, 0);
+});
+
+dbTest('comments: parallel posts cannot exceed 5 per 10 minutes', async () => {
+  const { env, sqlite, readerCookie } = await makeEnv({ turnstileSecret: 'secret' });
+  const restore = stubFetch(turnstileOk);
+  try {
+    const results = await Promise.all(
+      Array.from({ length: 10 }, (_, i) =>
+        callV3(env, '/api/v3/articles/1/comments', {
+          method: 'POST', cookie: readerCookie,
+          body: { body: `並行${i}`, turnstileToken: 'tok' },
+        }).then((r) => r.status)
+      )
+    );
+    assert.equal(results.filter((s) => s === 201).length, 5);
+    assert.equal(results.filter((s) => s === 429).length, 5);
+  } finally {
+    restore();
+  }
+  const count = sqlite.prepare('SELECT COUNT(*) AS c FROM comments').get().c;
+  assert.equal(count, 5);
 });

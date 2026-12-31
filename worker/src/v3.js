@@ -24,6 +24,9 @@ const SITE_ORIGIN = 'https://infold.f5.si';
 const COMMENT_MAX = 150; // code points
 const COMMENT_RATE_LIMIT = 5; // posts per reader per window
 const COMMENT_RATE_WINDOW_MS = 10 * 60 * 1000;
+const REPORT_RATE_LIMIT = 20; // reports per reader per hour
+const REACTION_RATE_LIMIT = 60; // new reactions per identity per hour
+const RATE_WINDOW_MS = 60 * 60 * 1000;
 const TURNSTILE_VERIFY_URL = 'https://challenges.cloudflare.com/turnstile/v0/siteverify';
 
 // Reaction kinds are stable keys only (no emoji); the frontend maps
@@ -397,10 +400,12 @@ async function anonKey(request) {
     request.headers.get('CF-Connecting-IP') ||
     String(request.headers.get('X-Forwarded-For') || '').split(',')[0].trim() ||
     '';
-  const ua = request.headers.get('User-Agent') || '';
+  // IP only: including the User-Agent let anyone mint unlimited
+  // identities by rotating UA strings. Shared-NAT users share one
+  // identity, which is the safer side for reaction counts.
   const digest = await crypto.subtle.digest(
     'SHA-256',
-    new TextEncoder().encode(`infold-v3-anon|${ip}|${ua}`)
+    new TextEncoder().encode(`infold-v3-anon|${ip}`)
   );
   return [...new Uint8Array(digest)].map((b) => b.toString(16).padStart(2, '0')).join('');
 }
@@ -677,21 +682,40 @@ function commentView(row) {
   };
 }
 
-async function handleListComments(request, env, articleId) {
+function pageParams(url) {
+  return {
+    limit: clampInt(url?.searchParams.get('limit'), 1, 200, 200),
+    offset: clampInt(url?.searchParams.get('offset'), 0, 100000, 0),
+  };
+}
+
+async function handleListComments(request, env, articleId, url) {
   const article = await publishedArticle(env, articleId, 'id');
   if (!article) return json({ error: 'not_found' }, 404);
   await ensureV3Tables(env);
+  const { limit, offset } = pageParams(url);
+  const totalRow = await firstRow(
+    env,
+    `SELECT COUNT(*) AS c FROM comments
+      WHERE article_id = ? AND status = 'published'`,
+    [articleId]
+  );
+  const total = Number(totalRow?.c) || 0;
   const rows = await allRows(
     env,
     `SELECT c.id, c.body, c.created_at, r.name AS author
        FROM comments c LEFT JOIN readers r ON r.id = c.reader_id
       WHERE c.article_id = ? AND c.status = 'published'
-      ORDER BY c.id ASC LIMIT 200`,
-    [articleId]
+      ORDER BY c.id ASC LIMIT ? OFFSET ?`,
+    [articleId, limit, offset]
   );
   const reader = await sessionReaderOrNull(env, request);
   return json({
     comments: rows.map(commentView),
+    total,
+    limit,
+    offset,
+    nextOffset: offset + rows.length < total ? offset + rows.length : null,
     turnstileSiteKey: env.TURNSTILE_SITE_KEY || null,
     // Posting needs both a login and a configured Turnstile secret
     // (the POST endpoint fails closed with 503 without one).
@@ -736,26 +760,27 @@ async function handlePostComment(request, env, articleId) {
   }
 
   await ensureV3Tables(env);
-  const since = new Date(Date.now() - COMMENT_RATE_WINDOW_MS).toISOString();
-  const recent = await firstRow(
-    env,
-    `SELECT COUNT(*) AS c FROM comments
-      WHERE reader_id = ? AND datetime(created_at) >= datetime(?)`,
-    [reader.id, since]
-  );
-  if ((Number(recent?.c) || 0) >= COMMENT_RATE_LIMIT) {
-    return json({ error: 'rate_limited' }, 429);
-  }
-
   if (!(await verifyTurnstile(env, body?.turnstileToken, request))) {
     return json({ error: 'turnstile_failed' }, 403);
   }
 
+  // Atomic rate limit: the count check and the insert are one
+  // statement, so parallel posts cannot slip past the limit
+  // between a separate COUNT and INSERT.
   const createdAt = nowISO();
+  const since = new Date(Date.now() - COMMENT_RATE_WINDOW_MS).toISOString();
   const res = await env.DB.prepare(
     `INSERT INTO comments (article_id, reader_id, body, status, created_at, updated_at)
-     VALUES (?, ?, ?, 'published', ?, ?)`
-  ).bind(articleId, reader.id, validated.body, createdAt, createdAt).run();
+     SELECT ?, ?, ?, 'published', ?, ?
+      WHERE (SELECT COUNT(*) FROM comments
+              WHERE reader_id = ? AND datetime(created_at) >= datetime(?)) < ?`
+  ).bind(
+    articleId, reader.id, validated.body, createdAt, createdAt,
+    reader.id, since, COMMENT_RATE_LIMIT
+  ).run();
+  if (!(Number(res.meta?.changes) > 0)) {
+    return json({ error: 'rate_limited' }, 429);
+  }
   return json(
     {
       comment: {
@@ -773,15 +798,36 @@ async function handleReportComment(request, env, commentId) {
   const reader = await sessionReaderOrNull(env, request);
   if (!reader) return json({ error: 'login_required' }, 401);
   await ensureV3Tables(env);
-  const comment = await firstRow(env, 'SELECT id FROM comments WHERE id = ?', [commentId]);
-  if (!comment) return json({ error: 'not_found' }, 404);
+  const comment = await firstRow(
+    env,
+    'SELECT id, reader_id, status FROM comments WHERE id = ?',
+    [commentId]
+  );
+  if (!comment || comment.status !== 'published') {
+    return json({ error: 'not_found' }, 404);
+  }
+  if (Number(comment.reader_id) === Number(reader.id)) {
+    return json({ error: 'own_comment' }, 403);
+  }
   const body = await readBodyJson(request);
   const reason = safeSlice(sanitizeText(body?.reason || '').trim(), 200);
-  // Duplicate reports are silently ignored (UNIQUE comment+reader).
-  await env.DB.prepare(
+  // One report per reader per comment (UNIQUE + OR IGNORE), with an
+  // atomic hourly cap so report spam cannot flood moderation.
+  const since = new Date(Date.now() - RATE_WINDOW_MS).toISOString();
+  const res = await env.DB.prepare(
     `INSERT OR IGNORE INTO comment_reports (comment_id, reader_id, reason, created_at)
-     VALUES (?, ?, ?, ?)`
-  ).bind(commentId, reader.id, reason, nowISO()).run();
+     SELECT ?, ?, ?, ?
+      WHERE (SELECT COUNT(*) FROM comment_reports
+              WHERE reader_id = ? AND datetime(created_at) >= datetime(?)) < ?`
+  ).bind(commentId, reader.id, reason, nowISO(), reader.id, since, REPORT_RATE_LIMIT).run();
+  if (!(Number(res.meta?.changes) > 0)) {
+    const dup = await firstRow(
+      env,
+      'SELECT id FROM comment_reports WHERE comment_id = ? AND reader_id = ?',
+      [commentId, reader.id]
+    );
+    if (!dup) return json({ error: 'rate_limited' }, 429);
+  }
   return json({ ok: true });
 }
 
@@ -842,10 +888,24 @@ async function handlePostReaction(request, env, articleId) {
     await env.DB.prepare('DELETE FROM reactions WHERE id = ?').bind(existing.id).run();
     active = false;
   } else {
-    await env.DB.prepare(
+    // Atomic hourly cap on new reactions per identity (anon identity
+    // is IP-based, so UA rotation cannot bypass it).
+    const since = new Date(Date.now() - RATE_WINDOW_MS).toISOString();
+    const res = await env.DB.prepare(
       `INSERT OR IGNORE INTO reactions (article_id, kind, ${identity.column}, created_at)
-       VALUES (?, ?, ?, ?)`
-    ).bind(articleId, kind, identity.value, nowISO()).run();
+       SELECT ?, ?, ?, ?
+        WHERE (SELECT COUNT(*) FROM reactions
+                WHERE ${identity.column} = ? AND datetime(created_at) >= datetime(?)) < ?`
+    ).bind(articleId, kind, identity.value, nowISO(), identity.value, since, REACTION_RATE_LIMIT).run();
+    if (!(Number(res.meta?.changes) > 0)) {
+      const raced = await firstRow(
+        env,
+        `SELECT id FROM reactions
+          WHERE article_id = ? AND kind = ? AND ${identity.column} = ?`,
+        [articleId, kind, identity.value]
+      );
+      if (!raced) return json({ error: 'rate_limited' }, 429);
+    }
     active = true;
   }
   const state = await reactionState(env, request, articleId);
@@ -1016,6 +1076,13 @@ async function handleAdminListComments(env, url) {
   await ensureV3Tables(env);
   const cond = status && status !== 'all' ? 'WHERE c.status = ?' : '';
   const params = status && status !== 'all' ? [status] : [];
+  const { limit, offset } = pageParams(url);
+  const totalRow = await firstRow(
+    env,
+    `SELECT COUNT(*) AS c FROM comments c ${cond}`,
+    params
+  );
+  const total = Number(totalRow?.c) || 0;
   const rows = await allRows(
     env,
     `SELECT c.id, c.article_id, c.reader_id, c.body, c.status, c.created_at,
@@ -1025,10 +1092,14 @@ async function handleAdminListComments(env, url) {
        LEFT JOIN articles a ON a.id = c.article_id
        LEFT JOIN readers r ON r.id = c.reader_id
        ${cond}
-      ORDER BY c.id DESC LIMIT 200`,
-    params
+      ORDER BY c.id DESC LIMIT ? OFFSET ?`,
+    [...params, limit, offset]
   );
   return json({
+    total,
+    limit,
+    offset,
+    nextOffset: offset + rows.length < total ? offset + rows.length : null,
     comments: rows.map((r) => ({
       id: r.id,
       article_id: r.article_id,
@@ -1120,7 +1191,7 @@ export async function handleV3(request, env, url, path, method) {
     let match = /^\/api\/v3\/articles\/(\d+)\/comments$/.exec(p);
     if (match) {
       const id = Number(match[1]);
-      if (m === 'GET') return await handleListComments(request, env, id);
+      if (m === 'GET') return await handleListComments(request, env, id, url);
       if (m === 'POST') return await handlePostComment(request, env, id);
       return methodNotAllowed();
     }
