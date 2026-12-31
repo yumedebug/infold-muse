@@ -227,3 +227,37 @@ test('syncFollows rejects on server failure and on local save failure', async ()
     { post: async () => { throw new Error('must not be called'); } });
   await noSub(follows);
 });
+
+test('old-format import keeps current read articles and text size (null = keep)', () => {
+  const { sanitizeImportedSettings, mergeImportedSettings } = loadImportHelpers();
+  const old = sanitizeImportedSettings({
+    type: 'infold-reader-settings', version: 1, bookmarks: [],
+    follows: { keywords: [], categories: [] },
+  });
+  assert.equal(old.read_articles, null);
+  assert.equal(old.article_text_size, null);
+  const invalid = sanitizeImportedSettings({
+    type: 'infold-reader-settings', version: 1, bookmarks: [],
+    follows: { keywords: [], categories: [] }, article_text_size: 'huge',
+  });
+  assert.equal(invalid.article_text_size, null);
+  const explicit = sanitizeImportedSettings({
+    type: 'infold-reader-settings', version: 1, bookmarks: [],
+    follows: { keywords: [], categories: [] },
+    read_articles: [], article_text_size: 'large',
+  });
+  assert.deepEqual(explicit.read_articles, []);
+  assert.equal(explicit.article_text_size, 'large');
+  const merged = mergeImportedSettings([], { keywords: [], categories: [] }, old,
+    [{ id: 7, read_at: 'x' }], 'xlarge');
+  assert.deepEqual(merged.read_articles.map((r) => r.id), [7]);
+  assert.equal(merged.article_text_size, 'xlarge');
+  // Overwrite path in the page must also keep current values on null.
+  assert.ok(html.includes('data.read_articles == null ? curRead : data.read_articles'));
+  assert.ok(html.includes('data.article_text_size || curArticleTextSize'));
+});
+
+test('import save rolls back all keys on failure', () => {
+  assert.ok(html.includes('const backup = writes.map'));
+  assert.ok(html.includes('localStorage.removeItem(key)'));
+});

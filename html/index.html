@@ -4728,6 +4728,7 @@ function renderHeader() {
   setTheme(state.theme, false); // refresh theme button icon
   buildCategoryMenu();
   enhanceNav(header);
+  bindUnreadToggle(header);
   const dd = $('#cat-dropdown');
   if (dd && !dd.dataset.hoverBound && window.matchMedia && matchMedia('(hover: hover)').matches) {
     dd.dataset.hoverBound = '1';
@@ -4892,7 +4893,16 @@ function loadReadArticles() {
     return out;
   } catch (_) { return []; }
 }
-function readIdSet() { return new Set(loadReadArticles().map((r) => r.id)); }
+let readCacheRaw = null; let readCacheSet = new Set();
+function readIdSet() {
+  let raw = null;
+  try { raw = localStorage.getItem(READ_KEY); } catch (_) {}
+  if (raw !== readCacheRaw) {
+    readCacheRaw = raw;
+    readCacheSet = new Set(loadReadArticles().map((r) => r.id));
+  }
+  return readCacheSet;
+}
 function isReadArticle(id) { return readIdSet().has(Number(id)); }
 function markArticleRead(id) {
   const n = Number(id);
@@ -4917,8 +4927,10 @@ function unreadToggleHtml() {
   return '<button type="button" class="filter-pill' + (on ? ' active' : '') + '" aria-pressed="' + on + '" data-action="unread-toggle">' + esc(t('read.unreadOnly')) + '</button>';
 }
 function bindUnreadToggle(root) {
-  const btn = root && root.querySelector('[data-action="unread-toggle"]');
-  if (btn) btn.onclick = () => { setUnreadOnly(!unreadOnlyEnabled()); render(); };
+  if (!root) return;
+  root.querySelectorAll('[data-action="unread-toggle"]').forEach((btn) => {
+    btn.onclick = () => { setUnreadOnly(!unreadOnlyEnabled()); render(); };
+  });
 }
 
 /* ---------------- bookmarks (localStorage only) ---------------- */
@@ -5040,7 +5052,7 @@ function exportReaderSettings() {
 }
 function sanitizeImportedSettings(raw) {
   const normalizeArticleTextSize = (v) =>
-    ['small', 'standard', 'large', 'xlarge'].includes(v) ? v : 'standard';
+    ['small', 'standard', 'large', 'xlarge'].includes(v) ? v : null;
   if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return null;
   if (raw.type !== 'infold-reader-settings' || Number(raw.version) !== 1) return null;
   if (!Array.isArray(raw.bookmarks) || !raw.follows || typeof raw.follows !== 'object') return null;
@@ -5081,9 +5093,11 @@ function sanitizeImportedSettings(raw) {
     + Math.max(0, allCategories.length - 20);
   const keywords = allKeywords.slice(0, 20);
   const categories = allCategories.slice(0, 20);
-  // read_articles is optional: older exports without it still import.
-  const readArticles = [];
+  // read_articles is optional: older exports without it still import,
+  // and absence means "keep current" (null), not "clear".
+  let readArticles = null;
   if (raw.read_articles != null) {
+    readArticles = [];
     if (!Array.isArray(raw.read_articles)) return null;
     const seenRead = new Set();
     for (const r of raw.read_articles) {
@@ -5094,7 +5108,7 @@ function sanitizeImportedSettings(raw) {
       readArticles.push({ id, read_at: str(r.read_at, 60) });
     }
   }
-  // Text size is allowlisted; an invalid imported value falls back to standard.
+  // Text size is allowlisted; absent/invalid means keep current (null).
   const articleTextSize = raw.article_text_size == null ? null
     : normalizeArticleTextSize(raw.article_text_size);
   if (raw.theme != null && raw.theme !== 'dark' && raw.theme !== 'light') return null;
@@ -5167,9 +5181,12 @@ async function importReaderSettings(file) {
     mode = await importChoiceDialog();
     if (mode === 'cancel') return;
   }
-  let bookmarks = data.bookmarks; let follows = data.follows; let readArticles = data.read_articles || [];
-  let articleTextSize = data.article_text_size || 'standard';
   const curArticleTextSize = loadArticleTextSize();
+  let bookmarks = data.bookmarks; let follows = data.follows;
+  // Absent/invalid optional fields keep the reader's current values,
+  // even in overwrite mode (same as theme/lang).
+  let readArticles = data.read_articles == null ? curRead : data.read_articles;
+  let articleTextSize = data.article_text_size || curArticleTextSize;
   // Overwrite also reports items the file itself had over the limits.
   let truncatedCount = data.truncatedCount || 0;
   if (mode === 'merge') {
@@ -5178,11 +5195,28 @@ async function importReaderSettings(file) {
     articleTextSize = merged.article_text_size;
     truncatedCount = merged.truncatedCount;
   }
+  // Serialize everything before writing, snapshot raw values, and roll
+  // back all keys on any failure so a quota error cannot half-apply.
+  const writes = [
+    [BOOKMARKS_KEY, JSON.stringify(bookmarks.slice(0, 200))],
+    [READ_KEY, JSON.stringify(readArticles.slice(0, 500))],
+    [ARTICLE_TEXT_SIZE_KEY, articleTextSize],
+    [FOLLOWS_KEY, JSON.stringify(follows)],
+  ];
+  const backup = writes.map(([key]) => {
+    try { return [key, localStorage.getItem(key)]; } catch (_) { return [key, null]; }
+  });
   let saved = true;
-  try { localStorage.setItem(BOOKMARKS_KEY, JSON.stringify(bookmarks.slice(0, 200))); localStorage.setItem(READ_KEY, JSON.stringify(readArticles.slice(0, 500))); localStorage.setItem(ARTICLE_TEXT_SIZE_KEY, articleTextSize); } catch (_) { saved = false; }
-  if (saved && !writeFollows(follows)) {
+  try {
+    for (const [key, value] of writes) localStorage.setItem(key, value);
+  } catch (_) {
     saved = false;
-    try { localStorage.setItem(BOOKMARKS_KEY, JSON.stringify(curBm)); localStorage.setItem(READ_KEY, JSON.stringify(curRead)); localStorage.setItem(ARTICLE_TEXT_SIZE_KEY, curArticleTextSize); } catch (_) {}
+    for (const [key, value] of backup) {
+      try {
+        if (value == null) localStorage.removeItem(key);
+        else localStorage.setItem(key, value);
+      } catch (_) {}
+    }
   }
   if (!saved) { toast(t('settings.importSaveFailed'), 'error'); return; }
   // Local save is done at this point; a server sync failure must not be
@@ -5696,12 +5730,20 @@ function buildToc(app) {
   if (old) old.remove();
   const heads = $$('h2, h3', prose);
   const used = new Map();
+  // Reserve ids already used outside the prose (app, modal-root, ...)
+  // so a heading slug never collides with page chrome.
+  document.querySelectorAll('[id]').forEach((el) => {
+    if (!prose.contains(el) && el.id) used.set(el.id, 1);
+  });
   heads.forEach((h) => {
     h.querySelectorAll('.heading-anchor').forEach((btn) => btn.remove());
     const base = headingSlug(h.textContent);
-    const count = (used.get(base) || 0) + 1;
+    let count = (used.get(base) || 0) + 1;
+    let candidate = count === 1 ? base : base + '-' + count;
+    while (used.has(candidate)) { count += 1; candidate = base + '-' + count; }
     used.set(base, count);
-    h.id = count === 1 ? base : base + '-' + count;
+    used.set(candidate, 1);
+    h.id = candidate;
     h.style.scrollMarginTop = '90px';
     const btn = document.createElement('button');
     btn.type = 'button';
@@ -5713,7 +5755,8 @@ function buildToc(app) {
     btn.onclick = async (e) => {
       e.preventDefault();
       e.stopPropagation();
-      const url = CANONICAL_ORIGIN + location.pathname + location.search + '#' + encodeURIComponent(h.id);
+      const routePath = useHash ? parsePath().path : location.pathname;
+      const url = CANONICAL_ORIGIN + routePath + (useHash ? '' : location.search) + '#' + encodeURIComponent(h.id);
       const ok = await copyTextToClipboard(url);
       toast(ok ? t('article.headingLinkCopied') : t('article.headingLinkCopyFailed'), ok ? 'success' : 'error');
       if (ok && !useHash) history.replaceState({}, '', location.pathname + location.search + '#' + encodeURIComponent(h.id));
@@ -6020,6 +6063,7 @@ async function loadMoreArticles() {
     wrap.innerHTML = st.end
       ? '<span class="hint">' + esc(t('common.endOfList')) + '</span>'
       : '<button class="btn btn-ghost" data-action="load-more">' + esc(t('common.loadMore')) + '</button>';
+    refreshRelativeTimes(grid);
   } catch (err) {
     if (st.page === 1) grid.innerHTML = errorBox(err);
     wrap.innerHTML = '';
@@ -6259,6 +6303,7 @@ async function renderSearch(app, query) {
       }
       const visible = filterUnread(articles);
       box.innerHTML = '<p class="result-count">' + esc(t('search.resultsCount', { n: visible.length })) + '</p><div class="grid auto-grid">' + visible.map((a) => articleCard(a)).join('') + '</div>';
+      refreshRelativeTimes(box);
     } catch (err) {
       box.innerHTML = errorBox(err);
     }

@@ -12,3 +12,14 @@ test('server timestamps: naive D1 datetime is UTC, offset forms keep instant', (
   assert.equal(out.generated_at, '2026-12-30T11:03:25.000Z');
   assert.equal(out.articles[0].title, 'x');
 });
+
+test('normalizeTimestamps keeps Date objects as ISO and date-only strings intact', () => {
+  const out = normalizeTimestamps({
+    when: new Date('2026-12-30T11:03:25Z'),
+    nested: { at: new Date('2026-12-30T20:03:25+09:00') },
+    day_at: '2026-12-30',
+  });
+  assert.equal(out.when, '2026-12-30T11:03:25.000Z');
+  assert.equal(out.nested.at, '2026-12-30T11:03:25.000Z');
+  assert.equal(out.day_at, '2026-12-30');
+});

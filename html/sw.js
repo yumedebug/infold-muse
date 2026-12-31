@@ -13,9 +13,10 @@
    この CACHE_NAME のバージョン番号を上げて古いキャッシュを無効化する。
    ============================================================ */
 
-const CACHE_NAME = 'infold-shell-v8';
-const ARTICLE_CACHE = 'infold-articles-v1';
-const ARTICLE_CACHE_LIMIT = 30;
+const CACHE_NAME = 'infold-shell-v9';
+const ARTICLE_CACHE = 'infold-articles-v2';
+const ARTICLE_CACHE_LIMIT = 30; // distinct articles (page + API share one slot)
+const LIST_CACHE_LIMIT = 10; // /api/articles list variants
 const SHELL_URLS = ['/', '/manifest.json', '/icons/icon-192.png', '/icons/icon-512.png'];
 
 self.addEventListener('install', (event) => {
@@ -52,11 +53,22 @@ function isNeverCache(url) {
 }
 async function trimArticleCache(cache) {
   const keys = await cache.keys();
-  const articleKeys = keys.filter((r) => {
-    try { const u = new URL(r.url); return u.pathname.startsWith('/article/') || /^\/api\/articles\/\d+$/.test(u.pathname); }
-    catch (_) { return false; }
-  });
-  for (const req of articleKeys.slice(0, Math.max(0, articleKeys.length - ARTICLE_CACHE_LIMIT))) {
+  // Group article page + detail API by article id so one article
+  // occupies one slot; list variants get their own small budget.
+  const byArticle = new Map(); const listKeys = [];
+  for (const req of keys) {
+    let u; try { u = new URL(req.url); } catch (_) { continue; }
+    const m = u.pathname.match(/^\/(?:article|api\/articles)\/(\d+)$/);
+    if (m) {
+      if (!byArticle.has(m[1])) byArticle.set(m[1], []);
+      byArticle.get(m[1]).push(req);
+    } else if (u.pathname === '/api/articles') listKeys.push(req);
+  }
+  const articleIds = [...byArticle.keys()];
+  for (const id of articleIds.slice(0, Math.max(0, articleIds.length - ARTICLE_CACHE_LIMIT))) {
+    for (const req of byArticle.get(id)) await cache.delete(req);
+  }
+  for (const req of listKeys.slice(0, Math.max(0, listKeys.length - LIST_CACHE_LIMIT))) {
     await cache.delete(req);
   }
 }

@@ -56,8 +56,9 @@ test('heading anchors: deterministic slug, duplicates, TOC ids, progress and red
   assert.equal(headingSlug('Hello World!'), 'hello-world');
   assert.equal(headingSlug('生成AI の進化'), '生成ai-の進化');
   assert.equal(headingSlug('!!!'), 'section');
-  assert.match(html, /const count = \(used\.get\(base\) \|\| 0\) \+ 1;/);
-  assert.match(html, /h\.id = count === 1 \? base : base \+ '-' \+ count;/);
+  assert.match(html, /let count = \(used\.get\(base\) \|\| 0\) \+ 1;/);
+  assert.match(html, /h\.id = candidate;/);
+  assert.match(html, /querySelectorAll\('\[id\]'\)/);
   assert.match(html, /data-heading-anchor/);
   assert.match(html, /data-toc="' \+ esc\(h\.id\)/);
   assert.match(html, /location\.hash\.length > 1/);

@@ -98,11 +98,19 @@ export function normalizeTimestamp(value) {
 
 /** Recursively normalize *_at timestamp fields in API payloads. */
 export function normalizeTimestamps(value) {
+  if (value instanceof Date) {
+    return Number.isNaN(value.getTime()) ? null : value.toISOString();
+  }
   if (Array.isArray(value)) return value.map(normalizeTimestamps);
   if (!value || typeof value !== 'object') return value;
+  // Only plain objects are rebuilt; other instances keep their own
+  // JSON representation instead of being flattened to {}.
+  const proto = Object.getPrototypeOf(value);
+  if (proto !== Object.prototype && proto !== null) return value;
   const out = {};
   for (const [key, v] of Object.entries(value)) {
     out[key] = key.endsWith('_at') && typeof v === 'string'
+      && !/^\d{4}-\d{2}-\d{2}$/.test(v.trim())
       ? (normalizeTimestamp(v) ?? v)
       : normalizeTimestamps(v);
   }
