@@ -3529,6 +3529,34 @@ html.has-custom-cursor select { cursor: auto !important; }
 .category-head > div, .section-head > div { min-width: 0; }
 .category-head .view-all, .section-head .view-all { flex: none; }
 img, video { max-width: 100%; }
+/* =====================================================
+   7.1 ヘッダーナビ折り返し防止（2027-01-01）
+   - ナビと言語切替は絶対に折り返さない
+   - ラベル短縮（最新/保存/あとで/JP/EN）＋間隔を詰める
+   - 収まらない幅ではカテゴリ直行（AI/IT/ITFIS）から隠す
+     （カテゴリドロップダウンとモバイルメニューに残る）
+   ===================================================== */
+.header-inner { gap: 18px; }
+.brand, .header-actions { flex: none; }
+.main-nav { min-width: 0; }
+.site-header .main-nav .nav-link,
+.site-header .main-nav .dropdown > .nav-link {
+  white-space: nowrap; flex: none;
+  padding: 0 10px !important; font-size: 12.5px; letter-spacing: .03em;
+}
+.main-nav .dropdown { flex: none; }
+.lang-switch, .lang-switch button { white-space: nowrap; flex: none; }
+.lang-switch button { padding: 7px 8px; }
+.ticker-label { white-space: nowrap; }
+@media (max-width: 1280px) {
+  .main-nav .nav-optional { display: none; }
+  .header-inner { gap: 12px; }
+  .site-header .main-nav .nav-link,
+  .site-header .main-nav .dropdown > .nav-link { padding: 0 8px !important; }
+}
+@media (max-width: 1080px) {
+  .main-nav { display: none; }
+}
 </style>
 </head>
 <body>
@@ -3853,6 +3881,8 @@ const I18N = {
     'home.categories': 'カテゴリ',
     'home.allArticles': 'すべての記事',
     'nav.latestNews': '最新ニュース',
+    'nav.latestShort': '最新',
+    'nav.bookmarksShort': '保存',
     'nav.ai': 'AI',
     'nav.it': 'IT',
     'nav.technology': 'テクノロジー',
@@ -4272,6 +4302,8 @@ const I18N = {
     'home.categories': 'Categories',
     'home.allArticles': 'All articles',
     'nav.latestNews': 'Latest News',
+    'nav.latestShort': 'Latest',
+    'nav.bookmarksShort': 'Saved',
     'nav.ai': 'AI',
     'nav.it': 'IT',
     'nav.technology': 'Technology',
@@ -4827,7 +4859,7 @@ function renderHeader() {
     </a>
     <nav class="main-nav" aria-label="Main">
       <a class="nav-link ${nowPath === '/' ? 'active' : ''}" data-nav="/">${esc(t('nav.home'))}</a>
-      <a class="nav-link ${(nowPath === '/articles' || inCategory) ? 'active' : ''}" data-nav="/articles">${esc(t('nav.latestNews'))}</a>
+      <a class="nav-link ${(nowPath === '/articles' || inCategory) ? 'active' : ''}" data-nav="/articles" title="${esc(t('nav.latestNews'))}">${esc(t('nav.latestShort'))}</a>
       <div class="dropdown" id="cat-dropdown">
         <button class="nav-link ${inCategory ? 'active' : ''}" data-action="cat-toggle" aria-haspopup="true" aria-expanded="false" aria-label="${esc(t('nav.categories'))}">
           ${esc(t('nav.categories'))}
@@ -4835,13 +4867,13 @@ function renderHeader() {
         </button>
         <div class="dropdown-menu" id="cat-menu" role="menu"></div>
       </div>
-      <a class="nav-link ${activeCat === 'ai' ? 'active' : ''}" data-nav="/category/ai">${esc(t('nav.ai'))}</a>
-      <a class="nav-link ${activeCat === 'it' ? 'active' : ''}" data-nav="/category/it">${esc(t('nav.it'))}</a>
-      <a class="nav-link ${activeCat === 'itfis' ? 'active' : ''}" data-nav="/itfis">${esc(t('nav.itfis'))}</a>
-      <a class="nav-link ${nowPath === '/bookmarks' ? 'active' : ''}" data-nav="/bookmarks">${esc(t('nav.bookmarks'))}</a>
+      <a class="nav-link nav-optional ${activeCat === 'ai' ? 'active' : ''}" data-nav="/category/ai">${esc(t('nav.ai'))}</a>
+      <a class="nav-link nav-optional ${activeCat === 'it' ? 'active' : ''}" data-nav="/category/it">${esc(t('nav.it'))}</a>
+      <a class="nav-link nav-optional ${activeCat === 'itfis' ? 'active' : ''}" data-nav="/itfis">${esc(t('nav.itfis'))}</a>
+      <a class="nav-link ${nowPath === '/bookmarks' ? 'active' : ''}" data-nav="/bookmarks" title="${esc(t('nav.bookmarks'))}">${esc(t('nav.bookmarksShort'))}</a>
       <a class="nav-link ${nowPath === '/foryou' ? 'active' : ''}" data-nav="/foryou">For You</a>
       <a class="nav-link ${(nowPath === '/digest' || nowPath === '/weekly') ? 'active' : ''}" data-nav="/digest">${esc(v3t('ダイジェスト', 'Digest'))}</a>
-      <a class="nav-link ${nowPath === '/queue' ? 'active' : ''}" data-nav="/queue">${esc(v3t('あとで読む', 'Read later'))}</a>
+      <a class="nav-link ${nowPath === '/queue' ? 'active' : ''}" data-nav="/queue" title="${esc(v3t('あとで読む', 'Read later'))}">${esc(v3t('あとで', 'Later'))}</a>
     </nav>
     <div class="header-actions">
       <button class="ui-icon-btn" data-action="toggle-search" aria-label="${esc(t('nav.search'))}" title="${esc(t('nav.search'))}">
@@ -4851,9 +4883,9 @@ function renderHeader() {
         <span class="ui-icon ui-icon-bell" aria-hidden="true"></span>
       </a>
       <div class="lang-switch" role="group" aria-label="${esc(t('common.language'))}">
-        <button data-action="set-lang-ja" aria-pressed="${state.lang === 'ja'}" class="${state.lang === 'ja' ? 'active' : ''}">日本語</button>
+        <button data-action="set-lang-ja" aria-pressed="${state.lang === 'ja'}" class="${state.lang === 'ja' ? 'active' : ''}" title="日本語" aria-label="日本語">JP</button>
         <span class="sep">|</span>
-        <button data-action="set-lang-en" aria-pressed="${state.lang === 'en'}" class="${state.lang === 'en' ? 'active' : ''}">English</button>
+        <button data-action="set-lang-en" aria-pressed="${state.lang === 'en'}" class="${state.lang === 'en' ? 'active' : ''}" title="English" aria-label="English">EN</button>
       </div>
       <button class="ui-icon-btn" id="theme-btn" data-action="toggle-theme" aria-label="${esc(t(state.theme === 'dark' ? 'common.switchToLight' : 'common.switchToDark'))}"></button>
       <a class="ui-icon-btn" data-nav="${state.reader ? '/points' : '/account'}" aria-label="${esc(t(state.reader ? 'nav.points' : 'nav.account'))}" title="${esc(t(state.reader ? 'nav.points' : 'nav.account'))}">
@@ -4897,9 +4929,9 @@ function renderHeader() {
     <div id="mobile-cat" class="mm-cats"></div>
     <div class="mm-section">
       <div class="lang-switch" role="group">
-        <button data-action="set-lang-ja" aria-pressed="${state.lang === 'ja'}" class="${state.lang === 'ja' ? 'active' : ''}">日本語</button>
+        <button data-action="set-lang-ja" aria-pressed="${state.lang === 'ja'}" class="${state.lang === 'ja' ? 'active' : ''}" title="日本語" aria-label="日本語">JP</button>
         <span class="sep">|</span>
-        <button data-action="set-lang-en" aria-pressed="${state.lang === 'en'}" class="${state.lang === 'en' ? 'active' : ''}">English</button>
+        <button data-action="set-lang-en" aria-pressed="${state.lang === 'en'}" class="${state.lang === 'en' ? 'active' : ''}" title="English" aria-label="English">EN</button>
       </div>
       <button class="btn btn-ghost btn-sm" data-action="toggle-theme" aria-label="${esc(t(state.theme === 'dark' ? 'common.switchToLight' : 'common.switchToDark'))}">${icon(state.theme === 'dark' ? 'sun' : 'moon', 15)}</button>
       <a class="btn btn-ghost btn-sm" data-nav="${state.reader ? '/points' : '/account'}">${esc(t(state.reader ? 'nav.points' : 'nav.account'))}</a>
