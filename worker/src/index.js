@@ -77,6 +77,7 @@ import {
   checkSourceAlive, recordCorrection, listCorrections,
   saveFollows, scoreTopic, topicChange, sanitizeText, safeSlice,
 } from './features.js';
+import { handleV3, handleAdminV3 } from './v3.js';
 
 const MAX_UPLOAD_BYTES = 5 * 1024 * 1024; // 5 MB
 const ALLOWED_UPLOAD_TYPES = ['image/png', 'image/jpeg', 'image/jpg', 'image/webp', 'image/gif'];
@@ -183,7 +184,7 @@ async function sitemapResponse(env) {
 }
 
 /** Latest published articles as an RSS 2.0 feed. */
-async function rssResponse(env, categorySlug) {
+async function rssResponse(env, categorySlug, sourceName) {
   let category = null;
   if (categorySlug) {
     category = await env.DB.prepare(
@@ -196,7 +197,13 @@ async function rssResponse(env, categorySlug) {
       });
     }
   }
-  const res = category
+  const res = sourceName
+    ? await env.DB.prepare(
+        `SELECT id, title, description, content, published_at, updated_at
+           FROM articles WHERE status = 'published' AND source_name = ?
+          ORDER BY published_at DESC, id DESC LIMIT 50`
+      ).bind(sourceName).all()
+    : category
     ? await env.DB.prepare(
         `SELECT id, title, description, content, published_at, updated_at
            FROM articles WHERE status = 'published' AND category = ?
@@ -219,11 +226,13 @@ async function rssResponse(env, categorySlug) {
       `<guid isPermaLink="true">${xmlEscape(link)}</guid>` +
       `</item>`;
   }).join('');
-  const channelTitle = category ? `INFOLD | ${category.name}` : 'INFOLD';
+  const channelTitle = sourceName ? `INFOLD | ${sourceName}` : category ? `INFOLD | ${category.name}` : 'INFOLD';
   const channelLink = category
     ? `${SITE_ORIGIN}/category/${encodeURIComponent(category.slug)}`
     : `${SITE_ORIGIN}/`;
-  const selfLink = category
+  const selfLink = sourceName
+    ? `${SITE_ORIGIN}/rss.xml?source=${encodeURIComponent(sourceName)}`
+    : category
     ? `${SITE_ORIGIN}/category/${encodeURIComponent(category.slug)}/rss.xml`
     : `${SITE_ORIGIN}/rss.xml`;
   const channelDesc = category
@@ -749,7 +758,7 @@ const SECURITY_HEADERS = {
 // until the aggregate shows zero / known-host-only violations.
 const CSP_REPORT_ONLY = [
   "default-src 'self'",
-  "script-src 'self' 'unsafe-inline' https://ar-cdn.net https://maa-sdk.dstk.jp https://static.cloudflareinsights.com",
+  "script-src 'self' 'unsafe-inline' https://ar-cdn.net https://maa-sdk.dstk.jp https://static.cloudflareinsights.com https://challenges.cloudflare.com",
   "style-src 'self' 'unsafe-inline'",
   "img-src 'self' data: blob: https:",
   "font-src 'self' data:",
@@ -821,6 +830,7 @@ export default {
 
 const KNOWN_PAGE_ROUTES = new Set([
   '/', '/articles', '/itfis', '/search', '/bookmarks', '/notifications',
+  '/foryou', '/queue', '/digest', '/weekly', '/sources', '/stats',
   '/account', '/points', '/tokushoho',
   '/admin', '/admin/login', '/admin/articles', '/admin/articles/new',
   '/admin/categories', '/admin/ai', '/admin/settings',
@@ -1060,6 +1070,14 @@ async function handleFetch(request, env, ctx) {
           ? registerWebPushSubscription(request, env)
           : unregisterWebPushSubscription(request, env);
       }
+      if (path.startsWith('/api/v3/')) {
+        if (method !== 'GET' && method !== 'HEAD' && !csrfOk(request, env, url)) {
+          return json({ error: 'csrf_rejected' }, 403);
+        }
+        const v3 = await handleV3(request, env, url, path, method);
+        if (v3) return v3;
+        return json({ error: 'not_found' }, 404);
+      }
       if (path.startsWith('/api/admin')) return handleAdmin(request, env, url, path, method);
       return json({ error: 'not_found' }, 404);
     }
@@ -1107,7 +1125,7 @@ async function handleFetch(request, env, ctx) {
     if (seoRead && path === '/feed') {
       return headSafe(Response.redirect(`${SITE_ORIGIN}/rss.xml`, 301));
     }
-    if (seoRead && path === '/rss.xml') return headSafe(await rssResponse(env));
+    if (seoRead && path === '/rss.xml') return headSafe(await rssResponse(env, null, (url.searchParams.get('source') || '').slice(0, 120) || null));
     const catRssMatch = /^\/category\/([^/]+)\/rss\.xml$/.exec(path);
     if (seoRead && catRssMatch) {
       let slug = catRssMatch[1];
@@ -1202,6 +1220,13 @@ async function handleAdmin(request, env, url, path, method) {
 
   // ---- auth state ----
   if (method === 'GET' && path === '/api/admin/me') return json({ user });
+
+  // ---- INFOLD 3.0 admin (analytics / comments) ----
+  if (path.startsWith('/api/admin/v3/') || path.startsWith('/api/admin/comments')) {
+    const v3 = await handleAdminV3(request, env, url, path, method);
+    if (v3) return v3;
+    return json({ error: 'not_found' }, 404);
+  }
 
   // ---- stats / dashboard ----
   if (method === 'GET' && path === '/api/admin/stats') return adminStats(env);

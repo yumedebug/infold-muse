@@ -376,22 +376,11 @@ export const RSS_HEALTH_TABLE_SQL = `CREATE TABLE IF NOT EXISTS rss_source_healt
   error TEXT,
   checked_at TEXT NOT NULL
 )`;
-let rssHealthEnsured = false;
-let rssHealthPrunedAt = 0;
 export async function ensureRssHealthTable(env) {
-  // CREATE once per isolate and prune at most hourly, instead of on
-  // every source record and every self-check GET.
-  if (!rssHealthEnsured) {
-    await env.DB.prepare(RSS_HEALTH_TABLE_SQL).run();
-    rssHealthEnsured = true;
-  }
-  const now = Date.now();
-  if (now - rssHealthPrunedAt >= 60 * 60 * 1000) {
-    rssHealthPrunedAt = now;
-    await env.DB.prepare(
-      "DELETE FROM rss_source_health WHERE datetime(checked_at) < datetime('now','-7 days')"
-    ).run();
-  }
+  await env.DB.prepare(RSS_HEALTH_TABLE_SQL).run();
+  await env.DB.prepare(
+    "DELETE FROM rss_source_health WHERE datetime(checked_at) < datetime('now','-7 days')"
+  ).run();
 }
 async function recordRssHealth(env, row) {
   if (!env || !env.DB) return;
@@ -746,6 +735,8 @@ function buildPrompt(item, sourceText) {
 - タイトルは32〜70字程度。リード文は120〜220字程度。
 - 本文は「見出し」と「段落」の配列で構成する。見出しは2〜4個、本文全体は800〜1800字程度を目安にする。
 - 記事の構成は次の流れにする: ニュースの詳細 → 技術的・社会的背景 → 今後の影響や注目点 → まとめ。
+- 最後の見出しは必ず「INFOLD視点：なぜ重要か」にし、その直後に解説段落を必ず含める。解説段落では、提供された事実に基づいて「なぜこのニュースが重要なのか」「誰・何に影響するのか」「今後どこに注目すべきか」を200〜400字で説明する。推測を含む場合は推測であることを明示し、元情報にない事実・数字・発言を追加しない。
+- 上記の解説段落と同じ内容を、JSONの why_important フィールド（200〜400字）にも必ず入れる。
 - category は次のいずれか1つ: IT / AI / Windows / Android / Apple / Web / Programming / Other
 - sources には元記事の情報源だけを入れる。
 - editorial_notes には、確認が必要な情報や不確かな点を書く。無ければ空文字。
@@ -767,9 +758,12 @@ ${sourceText || '（本文は取得できませんでした。RSS概要とタイ
   "lead": "リード文",
   "content": [
     {"type": "heading", "level": 2, "text": "見出し"},
-    {"type": "paragraph", "text": "本文"}
+    {"type": "paragraph", "text": "本文"},
+    {"type": "heading", "level": 2, "text": "INFOLD視点：なぜ重要か"},
+    {"type": "paragraph", "text": "なぜ重要かの解説段落（200〜400字）"}
   ],
   "category": "AI",
+  "why_important": "INFOLD視点：なぜ重要か の解説段落（200〜400字。content最後の見出し「INFOLD視点：なぜ重要か」の直後の段落と同じ内容）",
   "sources": [{"title": "情報源名", "url": "元記事URL"}],
   "editorial_notes": "確認が必要な情報"
 }`;
@@ -816,6 +810,24 @@ function validateGeneratedArticle(parsed, item) {
       if (text) blocks.push({ type: 'paragraph', text });
     }
   }
+  // INFOLD 3.0: "why it matters" commentary. If the model supplied
+  // why_important but did not already end the body with the
+  // 「INFOLD視点：なぜ重要か」 heading, append it as the final section.
+  // When the heading is already present, never duplicate it (the
+  // in-body paragraph wins). Runs before the quality gate so the
+  // appended section counts toward headings/paragraphs/body length.
+  const whyImportant = safeSlice(
+    sanitizeText(parsed.why_important || '').replace(/\s+/g, ' ').trim(),
+    1000
+  );
+  const hasWhyHeading = blocks.some(
+    (b) => b.type === 'heading' && /infold視点/i.test(b.text.replace(/\s+/g, ''))
+  );
+  if (whyImportant && !hasWhyHeading) {
+    blocks.push({ type: 'heading', level: 2, text: 'INFOLD視点：なぜ重要か' });
+    blocks.push({ type: 'paragraph', text: whyImportant });
+  }
+
   if (blocks.length < 3) throw makeError('invalid_output', 'Generated content has too few blocks', 502);
   if (!blocks.some((b) => b.type === 'paragraph')) {
     throw makeError('invalid_output', 'Generated content has no paragraphs', 502);
@@ -858,6 +870,7 @@ function validateGeneratedArticle(parsed, item) {
     lead,
     content: blocks,
     category,
+    why_important: whyImportant,
     sources,
     editorial_notes: editorialNotes,
   };

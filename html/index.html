@@ -3313,34 +3313,6 @@ html.has-custom-cursor select { cursor: auto !important; }
   img { max-width: 100% !important; }
   .source-box { border: 1px solid #999 !important; background: #fff !important; color: #000 !important; }
 }
-/* ---- 読者UI: 文字サイズ・見出しアンカー・読了プログレス ---- */
-:root { --article-font-size: 17px; --article-line-height: 1.9; }
-.article-main .prose {
-  font-size: var(--article-font-size) !important;
-  line-height: var(--article-line-height) !important;
-  overflow-wrap: anywhere;
-}
-.article-main .prose h2 { font-size: calc(var(--article-font-size) * 1.28) !important; }
-.article-main .prose h3 { font-size: calc(var(--article-font-size) * 1.12) !important; }
-.article-main .prose img, .article-main .prose video { max-width: 100%; height: auto; }
-.article-main .prose pre { max-width: 100%; overflow-x: auto; }
-.article-main .prose table { display: block; max-width: 100%; overflow-x: auto; }
-.reader-text-size { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; margin: 14px 0 0; }
-.reader-text-size-label { display: inline-flex; align-items: center; gap: 6px; color: var(--muted); font-size: 12px; font-weight: 800; letter-spacing: .08em; text-transform: uppercase; }
-.reader-text-size button { min-height: 36px; padding: 6px 12px; border: 1px solid var(--border); background: var(--card); color: var(--muted); font: inherit; font-size: 13px; font-weight: 700; cursor: pointer; }
-.reader-text-size button:hover, .reader-text-size button:focus-visible { color: var(--primary); border-color: var(--primary); outline: 2px solid var(--primary); outline-offset: 2px; }
-.reader-text-size button[aria-pressed="true"] { background: var(--primary); border-color: var(--primary); color: var(--on-primary, #101114); }
-.heading-anchor { display: inline-flex; align-items: center; justify-content: center; width: 30px; height: 30px; margin-left: 8px; padding: 0; border: 1px solid transparent; background: transparent; color: var(--primary); vertical-align: middle; cursor: pointer; opacity: 0; }
-.prose h2:hover .heading-anchor, .prose h3:hover .heading-anchor,
-.prose h2:focus-within .heading-anchor, .prose h3:focus-within .heading-anchor,
-.heading-anchor:focus-visible { opacity: 1; }
-.heading-anchor:focus-visible { border-color: var(--primary); outline: 2px solid var(--primary); outline-offset: 2px; }
-.reading-progress { position: fixed; top: 0; left: 0; right: 0; height: 3px; z-index: 600; background: transparent; pointer-events: none; }
-.reading-progress > span { display: block; height: 100%; background: var(--primary); transform: scaleX(0); transform-origin: left center; transition: transform .12s linear; }
-@media (prefers-reduced-motion: reduce) {
-  .reading-progress > span { transition: none !important; }
-}
-@media print { .reading-progress, .reader-text-size, .heading-anchor { display: none !important; } }
 /* ---- 出典・訂正履歴 / 話題の経緯 / フォロー ---- */
 .trust-box { max-width: 760px; margin: 18px auto 0 0; padding: 16px 20px; background: var(--bg-soft); border: 1px solid var(--border); }
 .trust-box h2 { font-size: 13px; margin: 0 0 10px; letter-spacing: .06em; }
@@ -3361,6 +3333,157 @@ html.has-custom-cursor select { cursor: auto !important; }
 .origin-notice svg { flex:0 0 auto; margin-top:2px; color:var(--primary); }
 .origin-notice a { color:var(--primary); font-weight:700; }
 .origin-notice button { margin-left:auto; flex:0 0 auto; border:1px solid var(--border); background:transparent; color:var(--text); border-radius:8px; padding:2px 10px; cursor:pointer; }
+
+/* ============================================================
+   INFOLD 3.0 — For You / queue / digest / sources / stats /
+   reactions / comments / compare / share card / shortcuts
+   UI 2.0: opaque surfaces, 1px borders, existing theme vars.
+   ============================================================ */
+.queue-btn {
+  position: absolute; top: 10px; left: 10px; z-index: 4;
+  width: 34px; height: 34px; border-radius: 50%; border: 1px solid var(--border);
+  background: var(--card); color: var(--muted); cursor: pointer;
+  display: flex; align-items: center; justify-content: center; padding: 0;
+}
+.queue-btn:hover { color: var(--primary); border-color: var(--primary); }
+.queue-btn.active { color: var(--on-primary); background: var(--primary); border-color: var(--primary); }
+.queue-btn-inline {
+  position: static; width: auto; height: auto; border-radius: 999px;
+  padding: 7px 14px; gap: 6px; font-size: 13px; font-weight: 700;
+  background: var(--card); color: var(--muted);
+}
+.queue-btn-inline.active { color: var(--on-primary); background: var(--primary); }
+.feed-item .bookmark-btn, .feed-item .queue-btn { width: 28px; height: 28px; top: 6px; }
+.feed-item .bookmark-btn { right: 6px; }
+.feed-item .queue-btn { left: 6px; }
+
+.v3-page { padding-top: 30px; padding-bottom: 20px; }
+.v3-sub { color: var(--muted); margin: 0 0 18px; line-height: 1.7; }
+.v3-actions { display: flex; gap: 10px; flex-wrap: wrap; margin: 14px 0 22px; }
+.v3-box {
+  background: var(--card); border: 1px solid var(--border);
+  border-radius: var(--radius); padding: 20px; margin-top: 20px;
+}
+.v3-box > h2 { margin: 0 0 6px; font-size: 17px; font-weight: 800; }
+.v3-box .v3-note { color: var(--muted); font-size: 13.5px; line-height: 1.7; margin: 0 0 14px; }
+.v3-reasons { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 8px; min-height: 24px; }
+.v3-reason {
+  display: inline-flex; align-items: center; gap: 4px;
+  font-size: 11.5px; font-weight: 700; color: var(--primary);
+  background: var(--primary-soft); border: 1px solid var(--border);
+  border-radius: 999px; padding: 3px 10px;
+}
+.v3-reason-card { display: flex; flex-direction: column; }
+.v3-reason-card .article-card { flex: 1; }
+
+.v3-progress { height: 8px; background: var(--bg-soft); border: 1px solid var(--border); border-radius: 999px; overflow: hidden; }
+.v3-progress > span { display: block; height: 100%; background: var(--primary); }
+.v3-queue-meta { display: flex; align-items: center; gap: 12px; margin-top: 10px; font-size: 12.5px; color: var(--muted); font-weight: 600; }
+.v3-queue-meta .v3-progress { flex: 1; }
+.v3-readbar {
+  position: fixed; top: 0; left: 0; height: 3px; width: 0;
+  background: var(--primary); z-index: 1200; pointer-events: none;
+}
+
+.v3-slot {
+  display: inline-flex; align-items: center; gap: 5px;
+  font-size: 12px; font-weight: 800; letter-spacing: .04em;
+  color: var(--on-primary); background: var(--primary);
+  border-radius: var(--radius-sm); padding: 3px 10px; margin-bottom: 8px;
+}
+.v3-curation-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 28px; }
+@media (max-width: 920px) { .v3-curation-grid { grid-template-columns: 1fr; } }
+.v3-curation-col > h3 { margin: 0 0 6px; font-size: 15px; font-weight: 800; display: flex; align-items: center; gap: 7px; }
+.v3-curation-col > h3 .icon { color: var(--primary); }
+
+.v3-filters {
+  display: grid; grid-template-columns: repeat(auto-fit, minmax(160px, 1fr));
+  gap: 12px; margin: 16px 0 6px; max-width: 960px;
+}
+.v3-filters label.field { font-size: 12.5px; }
+.v3-saved { display: flex; flex-wrap: wrap; gap: 8px; margin: 12px 0 4px; }
+.v3-saved-chip {
+  display: inline-flex; align-items: center; gap: 6px;
+  border: 1px solid var(--border); background: var(--card); color: var(--text);
+  border-radius: 999px; padding: 5px 6px 5px 13px; font-size: 13px; font-weight: 700;
+}
+.v3-saved-chip button {
+  border: 0; background: transparent; color: var(--muted); cursor: pointer;
+  display: inline-flex; padding: 3px; border-radius: 50%;
+}
+.v3-saved-chip button:hover { color: var(--danger); }
+.v3-saved-chip .v3-saved-apply { padding: 0; color: var(--text); font-weight: 700; font-size: 13px; }
+.v3-saved-chip .v3-saved-apply:hover { color: var(--primary); }
+
+.v3-source-row {
+  display: flex; align-items: center; gap: 12px;
+  padding: 13px 0; border-bottom: 1px solid var(--border);
+}
+.v3-source-row .v3-source-name { font-weight: 800; flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.v3-source-row .v3-source-count { color: var(--faint); font-size: 12.5px; font-weight: 700; white-space: nowrap; }
+.v3-feed-list { list-style: none; margin: 0; padding: 0; }
+.v3-feed-list li { padding: 10px 0; border-bottom: 1px solid var(--border); font-size: 14px; }
+.v3-feed-list .v3-feed-url { display: block; color: var(--faint); font-size: 12px; overflow-wrap: anywhere; margin-top: 2px; }
+
+.v3-reactions { display: flex; gap: 10px; flex-wrap: wrap; margin-top: 12px; }
+.v3-reaction-btn {
+  display: inline-flex; align-items: center; gap: 8px;
+  border: 1px solid var(--border); background: var(--bg); color: var(--text);
+  border-radius: 999px; padding: 9px 18px; font-size: 14px; font-weight: 800; cursor: pointer;
+}
+.v3-reaction-btn:hover { border-color: var(--primary); color: var(--primary); }
+.v3-reaction-btn.active { background: var(--primary); border-color: var(--primary); color: var(--on-primary); }
+.v3-reaction-btn .v3-reaction-count { font-variant-numeric: tabular-nums; }
+.v3-reaction-btn:disabled { opacity: .55; cursor: not-allowed; }
+
+.v3-comment { padding: 14px 0; border-bottom: 1px solid var(--border); }
+.v3-comment-head { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; margin-bottom: 5px; }
+.v3-comment-author { font-weight: 800; font-size: 13.5px; }
+.v3-comment-date { color: var(--faint); font-size: 12px; font-weight: 600; }
+.v3-comment-body { margin: 0; line-height: 1.75; font-size: 14.5px; overflow-wrap: anywhere; white-space: pre-wrap; }
+.v3-report-btn {
+  margin-left: auto; border: 0; background: transparent; color: var(--faint);
+  font-size: 12px; font-weight: 700; cursor: pointer; display: inline-flex; align-items: center; gap: 4px; padding: 4px;
+}
+.v3-report-btn:hover { color: var(--danger); }
+.v3-comment-form { margin-top: 16px; display: flex; flex-direction: column; gap: 10px; }
+.v3-comment-form textarea.input { min-height: 84px; }
+.v3-comment-form-foot { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; }
+.v3-char-count { color: var(--faint); font-size: 12.5px; font-weight: 700; font-variant-numeric: tabular-nums; }
+.v3-char-count.over { color: var(--danger); }
+.v3-turnstile { min-height: 65px; }
+
+.v3-compare-group { margin-top: 16px; }
+.v3-compare-group > h3 {
+  margin: 0 0 4px; font-size: 13px; font-weight: 800; letter-spacing: .05em;
+  color: var(--muted); text-transform: uppercase;
+}
+.v3-share-preview {
+  display: block; width: 100%; max-width: 640px; height: auto;
+  border: 1px solid var(--border); border-radius: var(--radius); background: var(--bg-soft);
+}
+
+.v3-stat-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap: 14px; margin-top: 18px; }
+.v3-stat {
+  background: var(--card); border: 1px solid var(--border);
+  border-radius: var(--radius); padding: 18px;
+}
+.v3-stat .v3-stat-num { font-size: 30px; font-weight: 800; letter-spacing: -.02em; line-height: 1.15; }
+.v3-stat .v3-stat-label { color: var(--muted); font-size: 12.5px; font-weight: 700; margin-top: 3px; }
+.v3-bar-row { display: flex; align-items: center; gap: 12px; padding: 6px 0; font-size: 13.5px; }
+.v3-bar-row .v3-bar-label { width: 130px; flex: none; font-weight: 700; overflow-wrap: anywhere; }
+.v3-bar-row .v3-progress { flex: 1; }
+.v3-bar-row .v3-bar-num { width: 44px; flex: none; text-align: right; color: var(--muted); font-weight: 700; }
+
+.article-card.v3-kb-focus, .feed-item.v3-kb-focus {
+  outline: 2px solid var(--primary); outline-offset: 2px;
+}
+.v3-kbd-help { font-size: 12px; color: var(--footer-text); }
+.v3-kbd-help kbd {
+  font-family: var(--mono); font-size: 11px; border: 1px solid var(--border);
+  border-radius: 3px; padding: 0 5px; background: var(--bg-soft); color: var(--text);
+}
+@media print { .v3-box, .v3-readbar, .queue-btn { display: none !important; } }
 </style>
 </head>
 <body>
@@ -3471,7 +3594,11 @@ const LUCIDE_PATHS = {
   "copy": "<rect width=\"14\" height=\"14\" x=\"8\" y=\"8\" rx=\"2\" ry=\"2\" /> <path d=\"M4 16c-1.1 0-2-.9-2-2V4c0-1.1.9-2 2-2h10c1.1 0 2 .9 2 2\" />",
   "upload": "<path d=\"M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4\" /> <path d=\"m17 8-5-5-5 5\" /> <path d=\"M12 3v12\" />",
   "bookmark": "<path d=\"m19 21-7-4-7 4V5a2 2 0 0 1 2-2h10a2 2 0 0 1 2 2v16z\" />",
-  "type": "<path d=\"M4 7V4h16v3\" /> <path d=\"M9 20h6\" /> <path d=\"M12 4v16\" />",
+  "heart": "<path d=\"M19 14c1.49-1.46 3-3.21 3-5.5A5.5 5.5 0 0 0 16.5 3c-1.76 0-3 .5-4.5 2-1.5-1.5-2.74-2-4.5-2A5.5 5.5 0 0 0 2 8.5c0 2.3 1.5 4.05 3 5.5l7 7Z\" />",
+  "flag": "<path d=\"M4 15s1-1 4-1 5 2 8 2 4-1 4-1V3s-1 1-4 1-5-2-8-2-4 1-4 1z\" /> <line x1=\"4\" x2=\"4\" y1=\"22\" y2=\"15\" />",
+  "rss": "<path d=\"M4 11a9 9 0 0 1 9 9\" /> <path d=\"M4 4a16 16 0 0 1 16 16\" /> <line x1=\"5\" x2=\"5.01\" y1=\"19\" y2=\"19\" />",
+  "chart": "<path d=\"M3 3v16a2 2 0 0 0 2 2h16\" /> <path d=\"M7 15v3\" /> <path d=\"M12 10v8\" /> <path d=\"M17 5v13\" />",
+  "sparkles": "<path d=\"m12 3-1.9 5.8a2 2 0 0 1-1.3 1.3L3 12l5.8 1.9a2 2 0 0 1 1.3 1.3L12 21l1.9-5.8a2 2 0 0 1 1.3-1.3L21 12l-5.8-1.9a2 2 0 0 1-1.3-1.3L12 3Z\" />",
 };
 
 /* icon(name, size) -> 統一された Lucide SVG（装飾なので aria-hidden） */
@@ -3511,82 +3638,20 @@ function fileToBase64(file) {
     reader.readAsDataURL(file);
   });
 }
-function parseTimestamp(iso) {
-  if (!iso) return null;
-  let text = String(iso).trim();
-  // D1 datetime('now') defaults are naive UTC strings. Treat a naive
-  // date-time as UTC, never as the viewer's local time, so the relative
-  // label is identical on JST, UTC and Pacific-time devices.
-  if (/^\d{4}-\d{2}-\d{2}[ T]\d{2}:\d{2}(:\d{2}(\.\d+)?)?$/.test(text)) {
-    text = text.replace(' ', 'T') + 'Z';
-  }
-  const d = new Date(text);
-  return isNaN(d.getTime()) ? null : d;
-}
-function fmtDate(iso, withTime, timeZone) {
-  const d = parseTimestamp(iso);
-  if (!d) return '';
+function fmtDate(iso, withTime) {
+  if (!iso) return '';
+  const d = new Date(iso);
+  if (isNaN(d.getTime())) return '';
   const locale = state.lang === 'ja' ? 'ja-JP' : 'en-US';
   const opts = withTime
-    ? { year: 'numeric', month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit', timeZoneName: 'short' }
+    ? { year: 'numeric', month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' }
     : { year: 'numeric', month: 'long', day: 'numeric' };
-  if (timeZone) opts.timeZone = timeZone;
   return d.toLocaleDateString(locale, opts);
 }
-function relativeTimeText(iso, nowMs) {
-  const d = parseTimestamp(iso);
-  if (!d) return '';
-  const diffMs = (nowMs == null ? Date.now() : nowMs) - d.getTime();
-  // Future timestamps are clock skew, not a future relative label.
-  if (diffMs < 60000) return t('article.justNow');
-  const minutes = Math.floor(diffMs / 60000);
-  const locale = state.lang === 'ja' ? 'ja-JP' : 'en-US';
-  const rtf = new Intl.RelativeTimeFormat(locale, { numeric: 'always', style: 'long' });
-  if (minutes < 60) return rtf.format(-minutes, 'minute');
-  const hours = Math.floor(minutes / 60);
-  if (hours < 24) return rtf.format(-hours, 'hour');
-  return fmtDate(iso);
-}
-function timeHtml(iso, className) {
-  const d = parseTimestamp(iso);
-  if (!d) return '';
-  const normalized = d.toISOString();
-  const absolute = fmtDate(normalized, true);
-  // Initial text stays absolute; refreshRelativeTimes() replaces it on the client.
-  return '<time' + (className ? ' class="' + esc(className) + '"' : '') +
-    ' datetime="' + esc(normalized) + '" title="' + esc(absolute) +
-    '" data-relative-time="' + esc(normalized) + '">' + esc(fmtDate(normalized)) + '</time>';
-}
-let relativeTimeTimer = null;
-function refreshRelativeTimes(root) {
-  (root || document).querySelectorAll('[data-relative-time]').forEach((el) => {
-    const iso = el.getAttribute('data-relative-time');
-    const text = relativeTimeText(iso);
-    if (text) el.textContent = text;
-    el.setAttribute('title', fmtDate(iso, true));
-  });
-}
-function scheduleRelativeTimes() {
-  if (relativeTimeTimer) { clearTimeout(relativeTimeTimer); relativeTimeTimer = null; }
-  if (document.hidden) return;
-  relativeTimeTimer = setTimeout(() => {
-    relativeTimeTimer = null;
-    if (document.hidden) return;
-    refreshRelativeTimes(document);
-    scheduleRelativeTimes();
-  }, 60000);
-}
-document.addEventListener('visibilitychange', () => {
-  if (document.hidden) {
-    if (relativeTimeTimer) { clearTimeout(relativeTimeTimer); relativeTimeTimer = null; }
-  } else {
-    refreshRelativeTimes(document);
-    scheduleRelativeTimes();
-  }
-});
 function toLocalInput(iso) {
-  const d = parseTimestamp(iso);
-  if (!d) return '';
+  if (!iso) return '';
+  const d = new Date(iso);
+  if (isNaN(d.getTime())) return '';
   const p = (n) => String(n).padStart(2, '0');
   return d.getFullYear() + '-' + p(d.getMonth() + 1) + '-' + p(d.getDate()) + 'T' + p(d.getHours()) + ':' + p(d.getMinutes());
 }
@@ -3695,7 +3760,7 @@ const I18N = {
     'bookmarks.removed': 'ブックマークを解除しました',
     'settings.export': '設定を書き出す',
     'settings.import': '設定を読み込む',
-    'settings.desc': 'ブックマーク・フォロー・テーマ・文字サイズ設定をJSONで持ち運べます。ログイン情報や通知の購読情報は含まれません。',
+    'settings.desc': 'ブックマーク・フォロー・テーマ設定をJSONで持ち運べます。ログイン情報や通知の購読情報は含まれません。',
     'settings.exported': '設定を書き出しました',
     'settings.imported': '設定を読み込みました',
     'settings.importInvalid': '読み込めませんでした。INFOLDの設定JSONを選んでください',
@@ -3829,15 +3894,6 @@ const I18N = {
     'article.prev': '前の記事',
     'article.next': '次の記事',
     'article.toc': '目次',
-    'article.justNow': 'たった今',
-    'article.textSize': '文字サイズ',
-    'article.textSizeSmall': '小',
-    'article.textSizeStandard': '標準',
-    'article.textSizeLarge': '大',
-    'article.textSizeXlarge': '特大',
-    'article.copyHeadingLink': '見出しリンクをコピー',
-    'article.headingLinkCopied': '見出しリンクをコピーしました',
-    'article.headingLinkCopyFailed': '見出しリンクをコピーできませんでした',
     'article.noRelated': '関連記事はありません',
     'article.readOriginal': '元記事を読む',
     'article.generated': '生成時刻',
@@ -4114,7 +4170,7 @@ const I18N = {
     'bookmarks.removed': 'Bookmark removed',
     'settings.export': 'Export settings',
     'settings.import': 'Import settings',
-    'settings.desc': 'Move bookmarks, follows, theme and text size as JSON. Login and push subscription data are not included.',
+    'settings.desc': 'Move bookmarks, follows and theme as JSON. Login and push subscription data are not included.',
     'settings.exported': 'Settings exported',
     'settings.imported': 'Settings imported',
     'settings.importInvalid': 'Could not import. Choose an INFOLD settings JSON file.',
@@ -4248,15 +4304,6 @@ const I18N = {
     'article.prev': 'Previous article',
     'article.next': 'Next article',
     'article.toc': 'Contents',
-    'article.justNow': 'just now',
-    'article.textSize': 'Text size',
-    'article.textSizeSmall': 'Small',
-    'article.textSizeStandard': 'Standard',
-    'article.textSizeLarge': 'Large',
-    'article.textSizeXlarge': 'Extra large',
-    'article.copyHeadingLink': 'Copy heading link',
-    'article.headingLinkCopied': 'Heading link copied',
-    'article.headingLinkCopyFailed': 'Could not copy the heading link',
     'article.noRelated': 'No related articles',
     'article.readOriginal': 'Read the original article',
     'article.generated': 'Generated',
@@ -4627,10 +4674,9 @@ async function fillRailNews(currentId) {
       '<span class="rail-news-body">' +
       '<span class="rail-news-cat">' + esc(categoryName(x.category)) + '</span>' +
       '<span class="rail-news-title">' + esc(x.title) + '</span>' +
-      timeHtml(x.published_at || x.created_at, 'rail-news-date') +
+      '<span class="rail-news-date">' + esc(fmtDate(x.published_at || x.created_at)) + '</span>' +
       '</span></a>'
     ).join('');
-  refreshRelativeTimes(box);
 }
 function renderHeader() {
   const header = $('#site-header');
@@ -4667,6 +4713,9 @@ function renderHeader() {
       <a class="nav-link ${activeCat === 'it' ? 'active' : ''}" data-nav="/category/it">${esc(t('nav.it'))}</a>
       <a class="nav-link ${activeCat === 'itfis' ? 'active' : ''}" data-nav="/itfis">${esc(t('nav.itfis'))}</a>
       <a class="nav-link ${nowPath === '/bookmarks' ? 'active' : ''}" data-nav="/bookmarks">${esc(t('nav.bookmarks'))}</a>
+      <a class="nav-link ${nowPath === '/foryou' ? 'active' : ''}" data-nav="/foryou">For You</a>
+      <a class="nav-link ${(nowPath === '/digest' || nowPath === '/weekly') ? 'active' : ''}" data-nav="/digest">${esc(v3t('ダイジェスト', 'Digest'))}</a>
+      <a class="nav-link ${nowPath === '/queue' ? 'active' : ''}" data-nav="/queue">${esc(v3t('あとで読む', 'Read later'))}</a>
     </nav>
     <div class="header-actions">
       <button class="ui-icon-btn" data-action="toggle-search" aria-label="${esc(t('nav.search'))}" title="${esc(t('nav.search'))}">
@@ -4713,6 +4762,12 @@ function renderHeader() {
     <a class="nav-link" data-nav="/itfis">${esc(t('nav.itfis'))}</a>
     <a class="nav-link" data-nav="/notifications">${esc(t('nav.notifications'))}</a>
     <a class="nav-link" data-nav="/bookmarks">${esc(t('nav.bookmarks'))}</a>
+    <a class="nav-link" data-nav="/foryou">For You</a>
+    <a class="nav-link" data-nav="/digest">${esc(v3t('ダイジェスト', 'Digest'))}</a>
+    <a class="nav-link" data-nav="/weekly">${esc(v3t('週次まとめ', 'Weekly roundup'))}</a>
+    <a class="nav-link" data-nav="/queue">${esc(v3t('あとで読む', 'Read later'))}</a>
+    <a class="nav-link" data-nav="/sources">${esc(v3t('情報源フォロー', 'Follow sources'))}</a>
+    <a class="nav-link" data-nav="/stats">${esc(v3t('読書統計', 'Reading stats'))}</a>
     <div id="mobile-cat" class="mm-cats"></div>
     <div class="mm-section">
       <div class="lang-switch" role="group">
@@ -4728,7 +4783,6 @@ function renderHeader() {
   setTheme(state.theme, false); // refresh theme button icon
   buildCategoryMenu();
   enhanceNav(header);
-  bindUnreadToggle(header);
   const dd = $('#cat-dropdown');
   if (dd && !dd.dataset.hoverBound && window.matchMedia && matchMedia('(hover: hover)').matches) {
     dd.dataset.hoverBound = '1';
@@ -4811,6 +4865,12 @@ function renderFooter() {
         <h4>${esc(t('nav.home'))}</h4>
         <ul>
           <li><a data-nav="/articles">${esc(t('nav.articles'))}</a></li>
+          <li><a data-nav="/foryou">For You</a></li>
+          <li><a data-nav="/digest">${esc(v3t('ダイジェスト', 'Digest'))}</a></li>
+          <li><a data-nav="/weekly">${esc(v3t('週次まとめ', 'Weekly roundup'))}</a></li>
+          <li><a data-nav="/queue">${esc(v3t('あとで読む', 'Read later'))}</a></li>
+          <li><a data-nav="/sources">${esc(v3t('情報源フォロー', 'Follow sources'))}</a></li>
+          <li><a data-nav="/stats">${esc(v3t('読書統計', 'Reading stats'))}</a></li>
           <li><a data-nav="/search">${esc(t('nav.search'))}</a></li>
           <li><a data-nav="${state.me ? '/admin' : '/admin/login'}">${esc(t(state.me ? 'nav.admin' : 'nav.adminLogin'))}</a></li>
         </ul>
@@ -4819,6 +4879,7 @@ function renderFooter() {
     <div class="footer-bottom">
       <span>&copy; 2026 INFOLD</span>
       <div class="foot-links">
+        <span class="v3-kbd-help"><kbd>j</kbd>/<kbd>k</kbd> ${esc(v3t('記事移動', 'move'))} · <kbd>b</kbd> ${esc(t('nav.bookmarks'))} · <kbd>/</kbd> ${esc(t('nav.search'))}</span>
         <span>${icon('cloud', 13)} Powered by Cloudflare</span>
         <a data-nav="/admin">${esc(t('nav.admin'))}</a>
       </div>
@@ -4866,7 +4927,9 @@ function parsePath() {
   const full = currentPath();
   const qi = full.indexOf('?');
   const path = qi === -1 ? full : full.slice(0, qi);
-  const query = new URLSearchParams(qi === -1 ? '' : full.slice(qi + 1));
+  // currentPath() is pathname-only outside hash mode, so the query string
+  // must come from location.search (otherwise /search?q=... loses its q).
+  const query = new URLSearchParams(qi === -1 ? (useHash ? '' : location.search) : full.slice(qi + 1));
   return { path: path === '' ? '/' : path, query };
 }
 
@@ -4893,16 +4956,7 @@ function loadReadArticles() {
     return out;
   } catch (_) { return []; }
 }
-let readCacheRaw = null; let readCacheSet = new Set();
-function readIdSet() {
-  let raw = null;
-  try { raw = localStorage.getItem(READ_KEY); } catch (_) {}
-  if (raw !== readCacheRaw) {
-    readCacheRaw = raw;
-    readCacheSet = new Set(loadReadArticles().map((r) => r.id));
-  }
-  return readCacheSet;
-}
+function readIdSet() { return new Set(loadReadArticles().map((r) => r.id)); }
 function isReadArticle(id) { return readIdSet().has(Number(id)); }
 function markArticleRead(id) {
   const n = Number(id);
@@ -4927,10 +4981,8 @@ function unreadToggleHtml() {
   return '<button type="button" class="filter-pill' + (on ? ' active' : '') + '" aria-pressed="' + on + '" data-action="unread-toggle">' + esc(t('read.unreadOnly')) + '</button>';
 }
 function bindUnreadToggle(root) {
-  if (!root) return;
-  root.querySelectorAll('[data-action="unread-toggle"]').forEach((btn) => {
-    btn.onclick = () => { setUnreadOnly(!unreadOnlyEnabled()); render(); };
-  });
+  const btn = root && root.querySelector('[data-action="unread-toggle"]');
+  if (btn) btn.onclick = () => { setUnreadOnly(!unreadOnlyEnabled()); render(); };
 }
 
 /* ---------------- bookmarks (localStorage only) ---------------- */
@@ -4978,56 +5030,6 @@ function bookmarkBtn(a, inline) {
     (inline ? '<span>' + esc(t('bookmarks.add')) + '</span>' : '') + '</button>';
 }
 
-/* ---------------- article text size ---------------- */
-const ARTICLE_TEXT_SIZE_KEY = 'infold_article_text_size';
-const ARTICLE_TEXT_SIZES = {
-  small: { fontSize: '15.5px', lineHeight: '1.8' },
-  standard: { fontSize: '17px', lineHeight: '1.9' },
-  large: { fontSize: '19px', lineHeight: '2' },
-  xlarge: { fontSize: '21px', lineHeight: '2.1' },
-};
-function normalizeArticleTextSize(v) {
-  return Object.prototype.hasOwnProperty.call(ARTICLE_TEXT_SIZES, v) ? v : 'standard';
-}
-function loadArticleTextSize() {
-  try { return normalizeArticleTextSize(localStorage.getItem(ARTICLE_TEXT_SIZE_KEY)); }
-  catch (_) { return 'standard'; }
-}
-function applyArticleTextSize(v, persist) {
-  const size = normalizeArticleTextSize(v);
-  const spec = ARTICLE_TEXT_SIZES[size];
-  document.documentElement.dataset.articleTextSize = size;
-  document.documentElement.style.setProperty('--article-font-size', spec.fontSize);
-  document.documentElement.style.setProperty('--article-line-height', spec.lineHeight);
-  if (persist) {
-    try { localStorage.setItem(ARTICLE_TEXT_SIZE_KEY, size); } catch (_) {}
-  }
-  document.querySelectorAll('[data-text-size]').forEach((btn) => {
-    btn.setAttribute('aria-pressed', String(btn.getAttribute('data-text-size') === size));
-  });
-  return size;
-}
-function articleTextSizeHtml() {
-  const current = loadArticleTextSize();
-  const options = [
-    ['small', 'article.textSizeSmall'],
-    ['standard', 'article.textSizeStandard'],
-    ['large', 'article.textSizeLarge'],
-    ['xlarge', 'article.textSizeXlarge'],
-  ];
-  return '<div class="reader-text-size" role="group" aria-label="' + esc(t('article.textSize')) + '">' +
-    '<span class="reader-text-size-label">' + icon('type', 15) + esc(t('article.textSize')) + '</span>' +
-    options.map(([value, key]) =>
-      '<button type="button" data-text-size="' + value + '" aria-pressed="' + String(value === current) + '">' +
-      esc(t(key)) + '</button>').join('') + '</div>';
-}
-function bindArticleTextSize(root) {
-  (root || document).querySelectorAll('[data-text-size]').forEach((btn) => {
-    btn.onclick = () => applyArticleTextSize(btn.getAttribute('data-text-size'), true);
-  });
-  applyArticleTextSize(loadArticleTextSize(), false);
-}
-
 /* ---------------- reader settings export / import ----------------
    Bookmarks + follows + theme only. Never login, push subscription
    endpoints, or point balances (they are not read here at all). */
@@ -5039,7 +5041,6 @@ function exportReaderSettings() {
     read_articles: loadReadArticles().slice(0, 500),
     follows: readFollows(),
     theme: state.theme === 'light' ? 'light' : 'dark',
-    article_text_size: loadArticleTextSize(),
     lang: state.lang === 'en' ? 'en' : 'ja',
   };
   const blob = new Blob([JSON.stringify(data, null, 2)], { type: 'application/json' });
@@ -5051,8 +5052,6 @@ function exportReaderSettings() {
   toast(t('settings.exported'), 'success');
 }
 function sanitizeImportedSettings(raw) {
-  const normalizeArticleTextSize = (v) =>
-    ['small', 'standard', 'large', 'xlarge'].includes(v) ? v : null;
   if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return null;
   if (raw.type !== 'infold-reader-settings' || Number(raw.version) !== 1) return null;
   if (!Array.isArray(raw.bookmarks) || !raw.follows || typeof raw.follows !== 'object') return null;
@@ -5093,11 +5092,9 @@ function sanitizeImportedSettings(raw) {
     + Math.max(0, allCategories.length - 20);
   const keywords = allKeywords.slice(0, 20);
   const categories = allCategories.slice(0, 20);
-  // read_articles is optional: older exports without it still import,
-  // and absence means "keep current" (null), not "clear".
-  let readArticles = null;
+  // read_articles is optional: older exports without it still import.
+  const readArticles = [];
   if (raw.read_articles != null) {
-    readArticles = [];
     if (!Array.isArray(raw.read_articles)) return null;
     const seenRead = new Set();
     for (const r of raw.read_articles) {
@@ -5108,17 +5105,12 @@ function sanitizeImportedSettings(raw) {
       readArticles.push({ id, read_at: str(r.read_at, 60) });
     }
   }
-  // Text size is allowlisted; absent/invalid means keep current (null).
-  const articleTextSize = raw.article_text_size == null ? null
-    : normalizeArticleTextSize(raw.article_text_size);
   if (raw.theme != null && raw.theme !== 'dark' && raw.theme !== 'light') return null;
   if (raw.lang != null && raw.lang !== 'ja' && raw.lang !== 'en') return null;
-  return { bookmarks, read_articles: readArticles, follows: { keywords, categories }, theme: raw.theme || null, article_text_size: articleTextSize,
+  return { bookmarks, read_articles: readArticles, follows: { keywords, categories }, theme: raw.theme || null,
     lang: raw.lang || null, truncatedCount };
 }
-function mergeImportedSettings(curBm, curFollows, data, curRead, curArticleTextSize) {
-  const normalizeArticleTextSize = (v) =>
-    ['small', 'standard', 'large', 'xlarge'].includes(v) ? v : 'standard';
+function mergeImportedSettings(curBm, curFollows, data, curRead) {
   // Existing bookmarks win on duplicate ids: an import must not replace
   // metadata the reader already has with the file's copy.
   const seen = new Set(); const mergedBm = [];
@@ -5141,7 +5133,6 @@ function mergeImportedSettings(curBm, curFollows, data, curRead, curArticleTextS
     + Math.max(0, mergedKw.length - 20)
     + Math.max(0, mergedCat.length - 20);
   return {
-    article_text_size: data.article_text_size || normalizeArticleTextSize(curArticleTextSize),
     bookmarks: mergedBm.slice(0, 200),
     read_articles: mergedRead.slice(0, 500),
     follows: { keywords: mergedKw.slice(0, 20), categories: mergedCat.slice(0, 20) },
@@ -5174,56 +5165,31 @@ async function importReaderSettings(file) {
   if (!data) { toast(t('settings.importInvalid'), 'error'); return; }
   const curBm = loadBookmarks(); const curFollows = readFollows(); const curRead = loadReadArticles();
   const hasExisting = curBm.length > 0 || curFollows.keywords.length > 0 || curFollows.categories.length > 0
-    || curRead.length > 0 || (data.theme && data.theme !== state.theme) || (data.lang && data.lang !== state.lang)
-    || (data.article_text_size && data.article_text_size !== loadArticleTextSize());
+    || curRead.length > 0 || (data.theme && data.theme !== state.theme) || (data.lang && data.lang !== state.lang);
   let mode = 'overwrite';
   if (hasExisting) {
     mode = await importChoiceDialog();
     if (mode === 'cancel') return;
   }
-  const curArticleTextSize = loadArticleTextSize();
-  let bookmarks = data.bookmarks; let follows = data.follows;
-  // Absent/invalid optional fields keep the reader's current values,
-  // even in overwrite mode (same as theme/lang).
-  let readArticles = data.read_articles == null ? curRead : data.read_articles;
-  let articleTextSize = data.article_text_size || curArticleTextSize;
+  let bookmarks = data.bookmarks; let follows = data.follows; let readArticles = data.read_articles || [];
   // Overwrite also reports items the file itself had over the limits.
   let truncatedCount = data.truncatedCount || 0;
   if (mode === 'merge') {
-    const merged = mergeImportedSettings(curBm, curFollows, data, curRead, curArticleTextSize);
+    const merged = mergeImportedSettings(curBm, curFollows, data, curRead);
     bookmarks = merged.bookmarks; follows = merged.follows; readArticles = merged.read_articles;
-    articleTextSize = merged.article_text_size;
     truncatedCount = merged.truncatedCount;
   }
-  // Serialize everything before writing, snapshot raw values, and roll
-  // back all keys on any failure so a quota error cannot half-apply.
-  const writes = [
-    [BOOKMARKS_KEY, JSON.stringify(bookmarks.slice(0, 200))],
-    [READ_KEY, JSON.stringify(readArticles.slice(0, 500))],
-    [ARTICLE_TEXT_SIZE_KEY, articleTextSize],
-    [FOLLOWS_KEY, JSON.stringify(follows)],
-  ];
-  const backup = writes.map(([key]) => {
-    try { return [key, localStorage.getItem(key)]; } catch (_) { return [key, null]; }
-  });
   let saved = true;
-  try {
-    for (const [key, value] of writes) localStorage.setItem(key, value);
-  } catch (_) {
+  try { localStorage.setItem(BOOKMARKS_KEY, JSON.stringify(bookmarks.slice(0, 200))); localStorage.setItem(READ_KEY, JSON.stringify(readArticles.slice(0, 500))); } catch (_) { saved = false; }
+  if (saved && !writeFollows(follows)) {
     saved = false;
-    for (const [key, value] of backup) {
-      try {
-        if (value == null) localStorage.removeItem(key);
-        else localStorage.setItem(key, value);
-      } catch (_) {}
-    }
+    try { localStorage.setItem(BOOKMARKS_KEY, JSON.stringify(curBm)); localStorage.setItem(READ_KEY, JSON.stringify(curRead)); } catch (_) {}
   }
   if (!saved) { toast(t('settings.importSaveFailed'), 'error'); return; }
   // Local save is done at this point; a server sync failure must not be
   // reported as a plain success.
   let syncFailed = false;
   try { await syncFollows(follows); } catch (_) { syncFailed = true; }
-  applyArticleTextSize(articleTextSize, false);
   if (data.theme) setTheme(data.theme, true);
   if (data.lang && data.lang !== state.lang) setLang(data.lang);
   if (syncFailed && truncatedCount > 0)
@@ -5244,6 +5210,7 @@ function readingLabel(a) {
 function articleCard(a, opts) {
   opts = opts || {};
   const img = thumbSrc(a.thumbnail);
+  const date = fmtDate(a.published_at || a.created_at);
   const badges = [];
   badges.push('<span class="badge badge-' + esc(a.category || 'other') + '">' + esc(categoryName(a.category)) + '</span>');
   if (a.featured) badges.push('<span class="badge badge-primary">' + icon('star', 12) + esc(t('article.featured')) + '</span>');
@@ -5252,13 +5219,14 @@ function articleCard(a, opts) {
     <div class="thumb">
       ${img ? '<img loading="lazy" decoding="async" width="640" height="360" src="' + esc(img) + '" alt="" data-img-cat="' + esc(a.category || 'other') + '" onerror="__infoldImgFail(this)">' : ''}
       ${bookmarkBtn(a)}
+      ${queueBtn(a)}
     </div>
     <div class="card-body">
       <div class="card-badges">${badges.join('')}${a.is_automated ? '<span class="badge badge-neutral">' + icon('zap', 12) + esc(automatedLabel(a)) + '</span>' : ''}</div>
       <h3 class="card-title">${esc(a.title)}</h3>
       ${opts.desc !== false && a.description ? '<p class="card-desc">' + esc(a.description) + '</p>' : ''}
       <div class="card-meta">
-        ${timeHtml(a.published_at || a.created_at)}
+        <time>${esc(date)}</time>
         ${a.source_name ? '<span class="dot"></span><span>' + esc(a.source_name) + '</span>' : ''}
         ${readingLabel(a) ? '<span class="dot"></span><span>' + esc(readingLabel(a)) + '</span>' : ''}
       </div>
@@ -5268,17 +5236,20 @@ function articleCard(a, opts) {
 /** Compact SmartNews-style list row used on all article list pages. */
 function articleRow(a) {
   const img = thumbSrc(a.thumbnail);
+  const date = fmtDate(a.published_at || a.created_at);
   return `
   <a class="feed-item${isReadArticle(a.id) ? ' is-read' : ''}" data-nav="/article/${a.id}">
     <div class="thumb">
       ${img ? '<img loading="lazy" decoding="async" width="640" height="360" src="' + esc(img) + '" alt="" data-img-cat="' + esc(a.category || 'other') + '" onerror="__infoldImgFail(this)">' : ''}
+      ${bookmarkBtn(a)}
+      ${queueBtn(a)}
     </div>
     <div class="feed-body">
       <h3>${esc(a.title)}</h3>
       <div class="feed-meta">
         <span class="badge badge-${esc(a.category || 'other')}">${esc(categoryName(a.category))}</span>
         ${a.source_name ? '<span>' + esc(a.source_name) + '</span>' : ''}
-        ${timeHtml(a.published_at || a.created_at)}
+        <time>${esc(date)}</time>
         ${readingLabel(a) ? '<span>' + esc(readingLabel(a)) + '</span>' : ''}
       </div>
     </div>
@@ -5384,6 +5355,9 @@ function renderContent(text) {
   if (cur.length) blocks.push(cur);
   const parts = blocks.map((block) => {
     const first = block[0];
+    if (first.startsWith('## ')) {
+      return '<h2>' + inlineFormat(first.slice(3)) + '</h2>' + block.slice(1).map((p) => '<p>' + inlineFormat(p) + '</p>').join('');
+    }
     if (block.every((l) => l.startsWith('- ') || l.startsWith('* '))) {
       return '<ul>' + block.map((l) => '<li>' + inlineFormat(l.replace(/^[-*] /, '')) + '</li>').join('') + '</ul>';
     }
@@ -5391,25 +5365,7 @@ function renderContent(text) {
     if (block.length === 1 && /^https?:\/\/\S+$/i.test(first.trim())) {
       return linkCard(first.trim());
     }
-    const out = [];
-    let paragraph = [];
-    const flush = () => {
-      if (paragraph.length) out.push('<p>' + paragraph.map(inlineFormat).join('<br>') + '</p>');
-      paragraph = [];
-    };
-    for (const line of block) {
-      if (line.startsWith('### ')) {
-        flush();
-        out.push('<h3>' + inlineFormat(line.slice(4)) + '</h3>');
-      } else if (line.startsWith('## ')) {
-        flush();
-        out.push('<h2>' + inlineFormat(line.slice(3)) + '</h2>');
-      } else {
-        paragraph.push(line);
-      }
-    }
-    flush();
-    return out.join('');
+    return '<p>' + block.map(inlineFormat).join('<br>') + '</p>';
   });
   return withAdSlots(parts);
 }
@@ -5566,14 +5522,13 @@ function render() {
   renderLock = renderLock
     .then(() => { renderHeader(); renderFooter(); })
     .then(renderNow)
-    .then(() => { enhanceNav(document); adaptHeroContrast(); refreshRelativeTimes(document); scheduleRelativeTimes(); }).catch((err) => {
+    .then(() => { enhanceNav(document); adaptHeroContrast(); }).catch((err) => {
     console.error(err);
     const app = $('#app');
     if (app && !app.childElementCount) app.innerHTML = errorBox(err);
   });
 }
 async function renderNow() {
-  clearReadingProgress();
   closeMenus();
   const { path, query } = parsePath();
   const app = $('#app');
@@ -5585,6 +5540,12 @@ async function renderNow() {
   if (mArticle) return renderArticleDetail(app, mArticle[1]);
   const mCat = path.match(/^\/category\/([^/]+)$/);
   if (mCat) return renderArticleList(app, query, decodeURIComponent(mCat[1]));
+  if (path === '/foryou') return renderForYou(app);
+  if (path === '/queue') return renderQueue(app);
+  if (path === '/digest') return renderDigest(app, 'today');
+  if (path === '/weekly') return renderDigest(app, 'week');
+  if (path === '/sources') return renderSources(app);
+  if (path === '/stats') return renderStats(app);
   if (path === '/search') return renderSearch(app, query);
   if (path === '/bookmarks') return renderBookmarks(app);
   if (path === '/notifications') return renderNotifications(app);
@@ -5686,144 +5647,29 @@ function categoryIntro(slug) {
   const item = CATEGORY_INTRO[slug] || CATEGORY_INTRO.other;
   return state.lang === 'en' ? item.en : item.ja;
 }
-/* 見出しアンカー＋目次: h2/h3に決定的idを付け、目次は従来どおりh2のみ */
-function headingSlug(text) {
-  const slug = String(text || '').normalize('NFKC').toLowerCase()
-    .replace(/[^\p{L}\p{N}]+/gu, '-')
-    .replace(/^-+|-+$/g, '')
-    .slice(0, 60)
-    .replace(/-+$/g, '');
-  return slug || 'section';
-}
-function reducedMotion() {
-  return !!(window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches);
-}
-async function copyTextToClipboard(text) {
-  try {
-    if (navigator.clipboard && window.isSecureContext) {
-      await navigator.clipboard.writeText(text);
-      return true;
-    }
-    const ta = document.createElement('textarea');
-    ta.value = text;
-    ta.setAttribute('readonly', '');
-    ta.style.position = 'fixed';
-    ta.style.top = '-1000px';
-    ta.style.opacity = '0';
-    document.body.appendChild(ta);
-    ta.select();
-    const ok = document.execCommand('copy');
-    ta.remove();
-    return ok;
-  } catch (_) { return false; }
-}
-function scrollToHeading(id, smooth) {
-  const target = document.getElementById(id);
-  if (!target) return false;
-  target.scrollIntoView({ behavior: smooth && !reducedMotion() ? 'smooth' : 'auto', block: 'start' });
-  return true;
-}
+/* 目次: 本文のh2から生成（2つ未満なら出さない） */
 function buildToc(app) {
   const prose = $('.prose', app);
   if (!prose) return;
   const old = $('.article-toc', app);
   if (old) old.remove();
-  const heads = $$('h2, h3', prose);
-  const used = new Map();
-  // Reserve ids already used outside the prose (app, modal-root, ...)
-  // so a heading slug never collides with page chrome.
-  document.querySelectorAll('[id]').forEach((el) => {
-    if (!prose.contains(el) && el.id) used.set(el.id, 1);
+  const heads = $$('h2', prose);
+  if (heads.length < 2) return;
+  heads.forEach((h, i) => { h.id = 'toc-' + (i + 1); h.style.scrollMarginTop = '90px'; });
+  const nav = document.createElement('nav');
+  nav.className = 'article-toc';
+  nav.setAttribute('aria-label', t('article.toc'));
+  nav.style.cssText = 'border:1px solid var(--border);padding:16px 20px;margin:0 0 28px';
+  nav.innerHTML = '<div style="font-weight:700;margin-bottom:10px">' + esc(t('article.toc')) + '</div>' +
+    heads.map((h, i) => '<a href="#" data-toc="' + (i + 1) + '" style="display:block;padding:4px 0;color:var(--muted)">' + esc(h.textContent) + '</a>').join('');
+  nav.addEventListener('click', (e) => {
+    const a = e.target.closest('[data-toc]');
+    if (!a) return;
+    e.preventDefault();
+    const target = document.getElementById('toc-' + a.dataset.toc);
+    if (target) target.scrollIntoView({ behavior: 'smooth', block: 'start' });
   });
-  heads.forEach((h) => {
-    h.querySelectorAll('.heading-anchor').forEach((btn) => btn.remove());
-    const base = headingSlug(h.textContent);
-    let count = (used.get(base) || 0) + 1;
-    let candidate = count === 1 ? base : base + '-' + count;
-    while (used.has(candidate)) { count += 1; candidate = base + '-' + count; }
-    used.set(base, count);
-    used.set(candidate, 1);
-    h.id = candidate;
-    h.style.scrollMarginTop = '90px';
-    const btn = document.createElement('button');
-    btn.type = 'button';
-    btn.className = 'heading-anchor';
-    btn.setAttribute('data-heading-anchor', h.id);
-    btn.setAttribute('aria-label', t('article.copyHeadingLink') + ': ' + h.textContent.trim());
-    btn.title = t('article.copyHeadingLink');
-    btn.innerHTML = icon('link', 15);
-    btn.onclick = async (e) => {
-      e.preventDefault();
-      e.stopPropagation();
-      const routePath = useHash ? parsePath().path : location.pathname;
-      const url = CANONICAL_ORIGIN + routePath + (useHash ? '' : location.search) + '#' + encodeURIComponent(h.id);
-      const ok = await copyTextToClipboard(url);
-      toast(ok ? t('article.headingLinkCopied') : t('article.headingLinkCopyFailed'), ok ? 'success' : 'error');
-      if (ok && !useHash) history.replaceState({}, '', location.pathname + location.search + '#' + encodeURIComponent(h.id));
-    };
-    h.appendChild(btn);
-  });
-  const tocHeads = heads.filter((h) => h.tagName === 'H2');
-  if (tocHeads.length >= 2) {
-    const nav = document.createElement('nav');
-    nav.className = 'article-toc';
-    nav.setAttribute('aria-label', t('article.toc'));
-    nav.style.cssText = 'border:1px solid var(--border);padding:16px 20px;margin:0 0 28px';
-    nav.innerHTML = '<div style="font-weight:700;margin-bottom:10px">' + esc(t('article.toc')) + '</div>' +
-      tocHeads.map((h) => '<a href="#' + esc(encodeURIComponent(h.id)) + '" data-toc="' + esc(h.id) + '" style="display:block;padding:4px 0;color:var(--muted)">' +
-        esc(h.textContent.replace(/\s+$/, '')) + '</a>').join('');
-    nav.addEventListener('click', (e) => {
-      const a = e.target.closest('[data-toc]');
-      if (!a) return;
-      e.preventDefault();
-      const id = a.getAttribute('data-toc');
-      if (!useHash) history.replaceState({}, '', location.pathname + location.search + '#' + encodeURIComponent(id));
-      scrollToHeading(id, true);
-    });
-    prose.parentNode.insertBefore(nav, prose);
-  }
-  if (!useHash && location.hash.length > 1) {
-    let id = location.hash.slice(1);
-    try { id = decodeURIComponent(id); } catch (_) {}
-    requestAnimationFrame(() => scrollToHeading(id, false));
-  }
-}
-let readingProgressCleanup = null;
-function clearReadingProgress() {
-  if (readingProgressCleanup) { readingProgressCleanup(); readingProgressCleanup = null; }
-  document.querySelectorAll('.reading-progress').forEach((el) => el.remove());
-}
-function setupReadingProgress(app) {
-  clearReadingProgress();
-  const prose = $('.prose', app);
-  if (!prose) return;
-  const bar = document.createElement('div');
-  bar.className = 'reading-progress';
-  bar.setAttribute('aria-hidden', 'true');
-  bar.innerHTML = '<span></span>';
-  document.body.appendChild(bar);
-  const fill = bar.firstElementChild;
-  let ticking = false;
-  const update = () => {
-    ticking = false;
-    const current = $('.prose', app);
-    if (!current || !document.body.contains(bar)) return;
-    const rect = current.getBoundingClientRect();
-    const start = window.scrollY + rect.top - window.innerHeight * 0.35;
-    const total = Math.max(1, current.offsetHeight - window.innerHeight * 0.35);
-    const progress = Math.min(1, Math.max(0, (window.scrollY - start) / total));
-    fill.style.transform = 'scaleX(' + progress + ')';
-  };
-  const onScroll = () => {
-    if (!ticking) { ticking = true; requestAnimationFrame(update); }
-  };
-  window.addEventListener('scroll', onScroll, { passive: true });
-  window.addEventListener('resize', onScroll, { passive: true });
-  readingProgressCleanup = () => {
-    window.removeEventListener('scroll', onScroll);
-    window.removeEventListener('resize', onScroll);
-  };
-  update();
+  prose.parentNode.insertBefore(nav, prose);
 }
 /* 読了時間の目安（日本語は1分あたり約450字で計算） */
 function readingMinutes(text) {
@@ -5834,7 +5680,7 @@ function latestItem(a, i) {
   const rank = String((Number(i) || 0) + 1).padStart(2, '0');
   return `<a class="latest-item" data-nav="/article/${a.id}">
     <span class="rank">${rank}</span>
-    <div><h3>${esc(a.title)}</h3>${timeHtml(a.published_at || a.created_at)}</div>
+    <div><h3>${esc(a.title)}</h3><time>${esc(fmtDate(a.published_at || a.created_at))}</time></div>
     <div class="thumb"><img loading="lazy" decoding="async" width="200" height="200" src="${esc(thumbSrc(a.thumbnail))}" alt="" onerror="__infoldImgFail(this)"></div>
   </a>`;
 }
@@ -5915,7 +5761,7 @@ async function renderHome(app) {
               ${hero.description ? '<p>' + esc(hero.description) + '</p>' : ''}
               <div class="hero-feature-foot">
                 <span class="btn btn-primary">${esc(t('home.readStory'))} ${icon('arrow-right', 14)}</span>
-                ${timeHtml(hero.published_at || hero.created_at)}
+                <time>${esc(fmtDate(hero.published_at || hero.created_at))}</time>
               </div>
             </div>
           </a>
@@ -6001,6 +5847,7 @@ async function renderHome(app) {
       </section>
     </div>`;
     bindUnreadToggle(app);
+    injectHomeCuration(app);
   } catch (err) {
     app.innerHTML = '<div class="container" style="padding-top:40px">' + errorBox(err) + '</div>';
   }
@@ -6063,11 +5910,9 @@ async function loadMoreArticles() {
     wrap.innerHTML = st.end
       ? '<span class="hint">' + esc(t('common.endOfList')) + '</span>'
       : '<button class="btn btn-ghost" data-action="load-more">' + esc(t('common.loadMore')) + '</button>';
-    refreshRelativeTimes(grid);
   } catch (err) {
     if (st.page === 1) grid.innerHTML = errorBox(err);
     wrap.innerHTML = '';
-    refreshRelativeTimes(grid);
   } finally {
     st.loading = false;
   }
@@ -6097,7 +5942,7 @@ async function renderArticleDetail(app, id) {
           </div>
           <h1>${esc(a.title)}</h1>
           <div class="meta">
-            <span>${esc(t('article.published'))}: <strong>${timeHtml(a.published_at || a.created_at)}</strong></span>
+            <span>${esc(t('article.published'))}: <strong>${esc(fmtDate(a.published_at || a.created_at))}</strong></span>
             ${a.source_name ? '<span class="sep"></span><span>' + esc(t('article.source')) + ': <strong>' + esc(a.source_name) + '</strong></span>' : ''}
             ${a.generated_at ? '<span class="sep"></span><span>' + esc(t('article.generated')) + ': <strong>' + esc(fmtDate(a.generated_at, true)) + '</strong></span>' : ''}
             <span class="sep"></span><span>${esc(t('article.readTime', { n: readingMinutes(a.content) }))}</span>
@@ -6117,7 +5962,6 @@ async function renderArticleDetail(app, id) {
             ${bookmarkBtn(a, true)}
           </div>
         </div>
-        ${articleTextSizeHtml()}
         <div class="article-body">
           <div class="article-main">
             <div class="prose">${renderContent(a.content)}</div>
@@ -6141,7 +5985,7 @@ async function renderArticleDetail(app, id) {
           <aside class="article-rail" aria-label="Article info">
             <div class="spec">
               <div class="spec-row"><span class="spec-k">Category</span><span class="spec-v">${esc(categoryName(a.category))}</span></div>
-              <div class="spec-row"><span class="spec-k">Published</span><span class="spec-v">${timeHtml(a.published_at || a.created_at)}</span></div>
+              <div class="spec-row"><span class="spec-k">Published</span><span class="spec-v">${esc(fmtDate(a.published_at || a.created_at))}</span></div>
               <div class="spec-row"><span class="spec-k">Read</span><span class="spec-v">${readingMinutes(a.content)} min</span></div>
             </div>
             <div class="rail-news" id="rail-news"></div>
@@ -6168,8 +6012,8 @@ async function renderArticleDetail(app, id) {
         <div class="section-head"><h2 class="section-title">${esc(t('article.topic'))}</h2></div>
         ${res.topic.change ? '<div class="topic-change"><strong>' + esc(t('article.topicChange')) + '</strong><br>' + esc(res.topic.change) + '</div>' : ''}
         <ol class="topic-timeline">
-          ${res.topic.articles.map((r) => '<li>' + timeHtml(r.published_at || r.created_at) + '<a data-nav="/article/' + r.id + '">' + esc(r.title) + '</a></li>').join('')}
-          <li>${timeHtml(a.published_at || a.created_at)}<span>${esc(a.title)}</span></li>
+          ${res.topic.articles.map((r) => '<li><time>' + esc(fmtDate(r.published_at || r.created_at, true)) + '</time><a data-nav="/article/' + r.id + '">' + esc(r.title) + '</a></li>').join('')}
+          <li><time>${esc(fmtDate(a.published_at || a.created_at, true))}</time><span>${esc(a.title)}</span></li>
         </ol>
       </section>` : ''}
       ${res.related && res.related.length ? `
@@ -6180,9 +6024,7 @@ async function renderArticleDetail(app, id) {
         <div class="grid grid-3">${res.related.map((r) => articleCard(r)).join('')}</div>
       </section>` : ''}
     </div>`;
-    bindArticleTextSize(app);
     buildToc(app);
-    setupReadingProgress(app);
     hydrateLinkCards(app);
     injectMeax(app);
     markArticleRead(a.id);
@@ -6190,6 +6032,7 @@ async function renderArticleDetail(app, id) {
     fillRailNews(a.id);
     startReadingTracking(a.id);
     maybeTranslateArticle(app, a);
+    injectArticleV3(app, a);
   } catch (err) {
     if (err.status === 404) renderNotFound(app);
     else app.innerHTML = '<div class="container" style="padding-top:40px">' + errorBox(err) + '</div>';
@@ -6219,7 +6062,6 @@ async function maybeTranslateArticle(app, a) {
   const prose = $('.prose', app);
   if (prose) prose.innerHTML = renderContent(translated);
   buildToc(app);
-  setupReadingProgress(app);
   // Re-hydrate any OGP link cards created by the translated text.
   hydrateLinkCards(app);
   injectMeax(app);
@@ -6234,7 +6076,6 @@ async function maybeTranslateArticle(app, a) {
       const p = $('.prose', app);
       if (p) p.innerHTML = renderContent(a.content);
       buildToc(app);
-      setupReadingProgress(app);
       injectMeax(p);
       btn.remove();
     };
@@ -6278,7 +6119,15 @@ function pingArticleView(id) {
 }
 async function renderSearch(app, query) {
   const q = query.get('q') || '';
+  const initSource = query.get('source') || '';
+  const initCategory = query.get('category') || '';
+  const initFrom = query.get('from') || '';
+  const initTo = query.get('to') || '';
+  const initRead = ['unread', 'read'].includes(query.get('read')) ? query.get('read') : 'all';
   setDocMeta(t('search.title') + ' | INFOLD', t('search.placeholder'), '', '/search');
+  await loadCategories();
+  const catOptions = '<option value="">' + esc(v3t('すべてのカテゴリ', 'All categories')) + '</option>' +
+    state.categories.map((c) => '<option value="' + esc(c.slug) + '"' + (c.slug === initCategory ? ' selected' : '') + '>' + esc(categoryName(c.slug)) + '</option>').join('');
   app.innerHTML = `
   <div class="container page search-page page-enter">
     <header class="page-head">
@@ -6287,40 +6136,182 @@ async function renderSearch(app, query) {
         <input class="search-input" type="search" id="search-input" value="${esc(q)}" placeholder="${esc(t('search.placeholder'))}" maxlength="100" autofocus>
         <button class="btn btn-primary" type="submit">${esc(t('search.submit'))}</button>
       </form>
+      <div class="v3-filters" aria-label="${esc(v3t('絞り込み', 'Filters'))}">
+        <label class="field">${esc(v3t('情報源', 'Source'))}
+          <select class="input" id="search-source"><option value="">${esc(v3t('すべての情報源', 'All sources'))}</option></select>
+        </label>
+        <label class="field">${esc(t('nav.categories'))}
+          <select class="input" id="search-category">${catOptions}</select>
+        </label>
+        <label class="field">${esc(v3t('期間（開始）', 'From'))}
+          <input class="input" type="date" id="search-from" value="${esc(initFrom)}">
+        </label>
+        <label class="field">${esc(v3t('期間（終了）', 'To'))}
+          <input class="input" type="date" id="search-to" value="${esc(initTo)}">
+        </label>
+        <label class="field">${esc(v3t('既読状態', 'Read state'))}
+          <select class="input" id="search-read">
+            <option value="all"${initRead === 'all' ? ' selected' : ''}>${esc(v3t('すべて', 'All'))}</option>
+            <option value="unread"${initRead === 'unread' ? ' selected' : ''}>${esc(v3t('未読', 'Unread'))}</option>
+            <option value="read"${initRead === 'read' ? ' selected' : ''}>${esc(v3t('既読', 'Read'))}</option>
+          </select>
+        </label>
+      </div>
+      <div class="v3-actions" style="margin-bottom:4px">
+        <button type="button" class="btn btn-ghost btn-sm" id="search-save-btn">${icon('save', 14)} ${esc(v3t('この検索を保存', 'Save this search'))}</button>
+        <span class="hint">${esc(v3t('保存するとキーワードがフォロー話題にも追加され、新着通知の対象になります', 'Saving also follows the keyword for new-article notifications'))}</span>
+      </div>
+      <div id="saved-searches"></div>
     </header>
     <div id="search-results"></div>
   </div>`;
-  const doSearch = debounce(async (kw) => {
+  const currentParams = () => ({
+    q: $('#search-input').value.trim(),
+    source: $('#search-source').value,
+    category: $('#search-category').value,
+    from: $('#search-from').value,
+    to: $('#search-to').value,
+    read: $('#search-read').value,
+  });
+  const syncUrl = (p) => {
+    const sp = new URLSearchParams();
+    if (p.q) sp.set('q', p.q);
+    if (p.source) sp.set('source', p.source);
+    if (p.category) sp.set('category', p.category);
+    if (p.from) sp.set('from', p.from);
+    if (p.to) sp.set('to', p.to);
+    if (p.read && p.read !== 'all') sp.set('read', p.read);
+    const qs = sp.toString();
+    if (history.replaceState) history.replaceState({}, '', '/search' + (qs ? '?' + qs : ''));
+  };
+  const paintSaved = () => {
+    const box = $('#saved-searches');
+    if (!box) return;
+    const saved = loadSavedSearches();
+    if (!saved.length) { box.innerHTML = ''; return; }
+    box.innerHTML = '<div class="hint" style="margin-top:10px">' + esc(v3t('保存した検索', 'Saved searches')) + '</div><div class="v3-saved">' +
+      saved.map((s, i) => {
+        const label = [s.q, s.source, s.category ? categoryName(s.category) : '', (s.from || s.to) ? ((s.from || '') + '〜' + (s.to || '')) : '']
+          .filter(Boolean).join(' / ') || v3t('絞り込み検索', 'Filtered search');
+        return '<span class="v3-saved-chip"><button type="button" class="v3-saved-apply" data-v3-saved-apply="' + i + '">' + esc(label) + '</button>' +
+          '<button type="button" data-v3-saved-delete="' + i + '" aria-label="' + esc(v3t('保存した検索を削除', 'Delete saved search')) + '">' + icon('x', 13) + '</button></span>';
+      }).join('') + '</div>';
+    box.querySelectorAll('[data-v3-saved-apply]').forEach((b) => {
+      b.onclick = () => {
+        const s = loadSavedSearches()[Number(b.getAttribute('data-v3-saved-apply'))];
+        if (!s) return;
+        const sp = new URLSearchParams();
+        if (s.q) sp.set('q', s.q);
+        if (s.source) sp.set('source', s.source);
+        if (s.category) sp.set('category', s.category);
+        if (s.from) sp.set('from', s.from);
+        if (s.to) sp.set('to', s.to);
+        if (s.read && s.read !== 'all') sp.set('read', s.read);
+        navigate('/search' + (sp.toString() ? '?' + sp.toString() : ''));
+      };
+    });
+    box.querySelectorAll('[data-v3-saved-delete]').forEach((b) => {
+      b.onclick = () => {
+        const list = loadSavedSearches();
+        list.splice(Number(b.getAttribute('data-v3-saved-delete')), 1);
+        writeSavedSearches(list);
+        paintSaved();
+        toast(v3t('保存した検索を削除しました', 'Saved search deleted'), 'success');
+      };
+    });
+  };
+  const doSearch = debounce(async () => {
+    const p = currentParams();
+    syncUrl(p);
     const box = $('#search-results');
-    if (!kw) { box.innerHTML = ''; return; }
+    if (!box) return;
+    if (!p.q && !p.source && !p.category && !p.from && !p.to) { box.innerHTML = ''; return; }
     box.innerHTML = '<div class="grid auto-grid">' + skeletonCards(3) + '</div>';
     try {
-      const res = await api.get('/api/search?q=' + encodeURIComponent(kw));
-      const articles = res.articles || [];
-      if (!articles.length) {
+      const sp = new URLSearchParams();
+      if (p.q) sp.set('q', p.q);
+      if (p.source) sp.set('source', p.source);
+      if (p.category) sp.set('category', p.category);
+      if (p.from) sp.set('from', p.from);
+      if (p.to) sp.set('to', p.to);
+      let res;
+      try {
+        res = await api.get('/api/v3/search?' + sp.toString());
+      } catch (err) {
+        // v3 search not deployed yet: keep the classic keyword search working.
+        if (!p.q || (err && err.isNetwork)) throw err;
+        res = await api.get('/api/search?q=' + encodeURIComponent(p.q));
+      }
+      const articles = (res && res.articles) || [];
+      const read = readIdSet();
+      let visible = articles;
+      if (p.read === 'unread') visible = articles.filter((a) => !read.has(Number(a.id)));
+      else if (p.read === 'read') visible = articles.filter((a) => read.has(Number(a.id)));
+      else visible = filterUnread(articles);
+      if (!visible.length) {
         box.innerHTML = stateBox(icon('search'), t('search.noResults'), '');
         return;
       }
-      const visible = filterUnread(articles);
-      box.innerHTML = '<p class="result-count">' + esc(t('search.resultsCount', { n: visible.length })) + '</p><div class="grid auto-grid">' + visible.map((a) => articleCard(a)).join('') + '</div>';
-      refreshRelativeTimes(box);
+      const total = Number(res && res.total);
+      const countLabel = Number.isFinite(total) && total > 0
+        ? v3t('表示 ' + visible.length + ' 件 / 全 ' + total + ' 件', 'Showing ' + visible.length + ' of ' + total)
+        : t('search.resultsCount', { n: visible.length });
+      box.innerHTML = '<p class="result-count">' + esc(countLabel) + '</p><div class="grid auto-grid">' + visible.map((a) => articleCard(a)).join('') + '</div>';
+      enhanceNav(box);
     } catch (err) {
       box.innerHTML = errorBox(err);
     }
   }, 350);
-  bindUnreadToggle(app);
+  // Populate the source select from the v3 sources API (best effort).
+  api.get('/api/v3/sources').then((res) => {
+    const sel = $('#search-source');
+    if (!sel) return;
+    const sources = (res && res.sources) || [];
+    sel.innerHTML = '<option value="">' + esc(v3t('すべての情報源', 'All sources')) + '</option>' +
+      sources.map((s) => '<option value="' + esc(s.name) + '"' + (s.name === initSource ? ' selected' : '') + '>' + esc(s.name) + (s.count != null ? ' (' + esc(s.count) + ')' : '') + '</option>').join('');
+    if (initSource && !sources.some((s) => s.name === initSource)) {
+      sel.innerHTML += '<option value="' + esc(initSource) + '" selected>' + esc(initSource) + '</option>';
+    }
+  }).catch(() => {
+    const sel = $('#search-source');
+    if (sel && initSource) sel.innerHTML += '<option value="' + esc(initSource) + '" selected>' + esc(initSource) + '</option>';
+  });
   $('#search-form').addEventListener('submit', (e) => {
     e.preventDefault();
-    const kw = $('#search-input').value.trim();
-    history.replaceState ? history.replaceState({}, '', '/search?q=' + encodeURIComponent(kw)) : null;
-    doSearch(kw);
+    doSearch();
   });
-  $('#search-input').addEventListener('input', (e) => {
-    const kw = e.target.value.trim();
-    history.replaceState ? history.replaceState({}, '', '/search?q=' + encodeURIComponent(kw)) : null;
-    doSearch(kw);
+  $('#search-input').addEventListener('input', () => { doSearch(); });
+  ['search-source', 'search-category', 'search-from', 'search-to', 'search-read'].forEach((id) => {
+    const el = document.getElementById(id);
+    if (el) el.addEventListener('change', () => { doSearch(); });
   });
-  if (q) doSearch(q);
+  $('#search-save-btn').addEventListener('click', async () => {
+    const p = currentParams();
+    if (!p.q && !p.source && !p.category && !p.from && !p.to) {
+      toast(v3t('キーワードか絞り込みを指定してから保存してください', 'Enter a keyword or a filter first'), 'error');
+      return;
+    }
+    const list = loadSavedSearches().filter((s) =>
+      !(s.q === p.q && s.source === p.source && s.category === p.category && s.from === p.from && s.to === p.to && s.read === p.read));
+    list.unshift(Object.assign({}, p, { savedAt: new Date().toISOString() }));
+    writeSavedSearches(list.slice(0, 20));
+    paintSaved();
+    // Keyword notification link: follow the keyword so push follows pick it up.
+    if (p.q) {
+      const follows = readFollows();
+      if (!follows.keywords.includes(p.q)) {
+        if (follows.keywords.length >= 20) {
+          toast(v3t('検索を保存しました（フォロー話題が上限のため通知連携はスキップ）', 'Search saved (follow limit reached, notification link skipped)'), 'info');
+          return;
+        }
+        follows.keywords.push(p.q);
+        try { await syncFollows(follows); } catch (_) { writeFollows(follows); }
+      }
+    }
+    toast(v3t('検索を保存しました', 'Search saved'), 'success');
+  });
+  paintSaved();
+  if (q || initSource || initCategory || initFrom || initTo) doSearch();
 }
 
 function renderNotFound(app) {
@@ -7189,8 +7180,11 @@ async function renderAdminDashboard(app, user) {
     '<div class="panel" id="auto-panel"><div class="panel-head"><h2>' + esc(t('admin.automationCard')) + '</h2></div><div id="auto-body"><div class="skeleton sk-line w90"></div><div class="skeleton sk-line w60" style="margin-top:10px"></div></div></div>',
     '<div class="panel" id="views-panel"><div class="panel-head"><h2>閲覧数Top10</h2></div><div id="views-body"><div class="skeleton sk-line w90"></div></div></div>',
     '<div class="panel" id="charts-panel"><div class="panel-head"><h2>閲覧の推移（直近14日）とカテゴリ別</h2></div><div id="charts-body"><div class="skeleton sk-line w90"></div></div></div>',
+    '<div class="panel" id="v3-analytics-panel"><div class="panel-head"><h2>分析（INFOLD 3.0）</h2></div><div id="v3-analytics-body"><div class="skeleton sk-line w90"></div></div></div>',
+    '<div class="panel" id="v3-comments-panel"><div class="panel-head"><h2>コメント管理</h2></div><div id="v3-admin-comments-body"><div class="skeleton sk-line w90"></div></div></div>',
     '<div class="panel" id="latest-panel"><div class="panel-head"><h2>' + esc(t('admin.latestArticles')) + '</h2></div><div id="latest-body"><div class="skeleton sk-line w90"></div></div></div>',
   ].join(''));
+  injectAdminV3();
   const renderCodes = (codes) => {
     const box = $('#codes-list');
     if (!box) return;
@@ -8057,6 +8051,1034 @@ function mapAutoCode(code) {
   return t('toast.error');
 }
 
+/* ============================================================
+   INFOLD 3.0 frontend
+   For You / あとで読む / ダイジェスト・週次 / 情報源フォロー /
+   読書統計 / リアクション / コメント / 同じ話題の比較 /
+   共有カード / キーボードショートカット / 管理画面の分析・
+   コメント管理。既存の描画・API・localStorage 形式は壊さず、
+   追加分は差し込み（inject）と新規ルートで実装する。
+   ============================================================ */
+function v3t(ja, en) { return state.lang === 'en' ? en : ja; }
+function v3Arr(v) { return Array.isArray(v) ? v : []; }
+function v3Num(v) { const n = Number(v); return Number.isFinite(n) ? n : 0; }
+
+/* ---------------- あとで読む (queue) ---------------- */
+const QUEUE_KEY = 'infold_queue';
+function loadQueue() {
+  try {
+    const list = JSON.parse(localStorage.getItem(QUEUE_KEY) || '[]');
+    if (!Array.isArray(list)) return [];
+    const seen = new Set(); const out = [];
+    for (const item of list) {
+      const id = Number(item && item.id);
+      if (!Number.isInteger(id) || id <= 0 || seen.has(id)) continue;
+      seen.add(id);
+      out.push({
+        id,
+        title: String(item.title || ''),
+        description: String(item.description || ''),
+        thumbnail: String(item.thumbnail || ''),
+        category: String(item.category || 'other'),
+        source_name: String(item.source_name || ''),
+        addedAt: String(item.addedAt || ''),
+        progress: Math.min(1, Math.max(0, v3Num(item.progress))),
+      });
+      if (out.length >= 200) break;
+    }
+    return out;
+  } catch (_) { return []; }
+}
+function writeQueue(list) {
+  try { localStorage.setItem(QUEUE_KEY, JSON.stringify(list.slice(0, 200))); return true; } catch (_) { return false; }
+}
+function isQueued(id) { return loadQueue().some((item) => item.id === Number(id)); }
+function toggleQueue(article) {
+  const id = Number(article && article.id);
+  if (!Number.isInteger(id) || id <= 0) return false;
+  const list = loadQueue();
+  const idx = list.findIndex((item) => item.id === id);
+  if (idx >= 0) {
+    list.splice(idx, 1);
+    writeQueue(list);
+    return false;
+  }
+  list.unshift({
+    id,
+    title: article.title || '',
+    description: article.description || '',
+    thumbnail: article.thumbnail || '',
+    category: article.category || 'other',
+    source_name: article.source_name || '',
+    addedAt: new Date().toISOString(),
+    progress: 0,
+  });
+  writeQueue(list);
+  cacheArticleForOffline(id);
+  return true;
+}
+function queueBtn(a, inline) {
+  const active = isQueued(a.id);
+  const label = v3t('あとで読む', 'Read later');
+  const data = esc(JSON.stringify({
+    id: a.id, title: a.title || '', description: a.description || '',
+    thumbnail: a.thumbnail || '', category: a.category || 'other',
+    source_name: a.source_name || '',
+  }));
+  return '<button type="button" class="queue-btn' + (inline ? ' queue-btn-inline' : '') + (active ? ' active' : '') +
+    '" data-queue="' + data + '" aria-pressed="' + active + '" aria-label="' + esc(label) +
+    '" title="' + esc(label) + '">' + icon('clock', inline ? 14 : 16) +
+    (inline ? '<span>' + esc(label) + '</span>' : '') + '</button>';
+}
+/* Offline: put the article API + page into the existing article cache
+   (same name the service worker uses, so its trim/activate logic keeps
+   working). Best effort only — failures never block queueing. */
+function cacheArticleForOffline(id) {
+  try {
+    if (!('caches' in window) || location.protocol === 'file:') return;
+    caches.open('infold-articles-v1').then(async (cache) => {
+      for (const url of ['/api/articles/' + id, '/article/' + id]) {
+        try {
+          const res = await fetch(url, { credentials: 'include', headers: { 'X-Requested-With': 'XMLHttpRequest' } });
+          if (res && res.ok) await cache.put(url, res.clone());
+        } catch (_) { /* offline already: nothing to cache */ }
+      }
+    }).catch(() => {});
+  } catch (_) { /* Cache Storage unavailable */ }
+}
+function saveQueueProgress(id, progress) {
+  const list = loadQueue();
+  const item = list.find((x) => x.id === Number(id));
+  if (!item) return;
+  const next = Math.min(1, Math.max(item.progress, progress));
+  if (Math.abs(next - item.progress) < 0.01 && next < 1) return;
+  item.progress = next;
+  writeQueue(list);
+}
+
+/* ---------------- 情報源フォロー / 保存検索 ---------------- */
+const SOURCE_FOLLOWS_KEY = 'infold_source_follows';
+function loadSourceFollows() {
+  try {
+    const list = JSON.parse(localStorage.getItem(SOURCE_FOLLOWS_KEY) || '[]');
+    return Array.isArray(list) ? [...new Set(list.map((x) => String(x || '').trim()).filter(Boolean))].slice(0, 100) : [];
+  } catch (_) { return []; }
+}
+function writeSourceFollows(list) {
+  try { localStorage.setItem(SOURCE_FOLLOWS_KEY, JSON.stringify([...new Set(list)].slice(0, 100))); return true; } catch (_) { return false; }
+}
+function toggleSourceFollow(name) {
+  const list = loadSourceFollows();
+  const idx = list.indexOf(name);
+  if (idx >= 0) { list.splice(idx, 1); writeSourceFollows(list); return false; }
+  list.push(name);
+  writeSourceFollows(list);
+  return true;
+}
+const SAVED_SEARCHES_KEY = 'infold_saved_searches';
+function loadSavedSearches() {
+  try {
+    const list = JSON.parse(localStorage.getItem(SAVED_SEARCHES_KEY) || '[]');
+    if (!Array.isArray(list)) return [];
+    return list.filter((s) => s && typeof s === 'object').map((s) => ({
+      q: String(s.q || ''), source: String(s.source || ''), category: String(s.category || ''),
+      from: String(s.from || ''), to: String(s.to || ''),
+      read: ['unread', 'read'].includes(s.read) ? s.read : 'all',
+      savedAt: String(s.savedAt || ''),
+    })).slice(0, 20);
+  } catch (_) { return []; }
+}
+function writeSavedSearches(list) {
+  try { localStorage.setItem(SAVED_SEARCHES_KEY, JSON.stringify(list.slice(0, 20))); return true; } catch (_) { return false; }
+}
+
+/* ---------------- 共通ページ枠 ---------------- */
+function v3PageHead(title, sub, actionsHtml) {
+  return '<header class="page-head"><h1 class="page-title">' + esc(title) + '</h1>' +
+    (sub ? '<p class="page-sub">' + esc(sub) + '</p>' : '') +
+    (actionsHtml ? '<div class="v3-actions">' + actionsHtml + '</div>' : '') + '</header>';
+}
+function v3ArticleGrid(articles) {
+  return '<div class="grid auto-grid">' + articles.map((a) => articleCard(a)).join('') + '</div>';
+}
+
+/* ---------------- For You ---------------- */
+async function renderForYou(app) {
+  setDocMeta('For You | INFOLD', v3t('あなた向けに並び替えた記事', 'Articles ranked for you'), '', '/foryou');
+  app.innerHTML = '<div class="container v3-page page-enter">' +
+    v3PageHead('For You', v3t('既読・ブックマーク・フォロー中の話題と情報源から、この端末の中で並び替えています。ログインは不要です。', 'Ranked on this device from your reads, bookmarks and follows. No login needed.'),
+      '<a class="btn btn-ghost btn-sm" data-nav="/sources">' + icon('rss', 14) + esc(v3t('情報源をフォロー', 'Follow sources')) + '</a>' +
+      '<a class="btn btn-ghost btn-sm" data-nav="/notifications">' + icon('bell', 14) + esc(v3t('話題をフォロー', 'Follow topics')) + '</a>' +
+      '<a class="btn btn-ghost btn-sm" data-nav="/stats">' + icon('chart', 14) + esc(v3t('読書統計', 'Reading stats')) + '</a>') +
+    '<div id="foryou-body"><div class="grid auto-grid">' + skeletonCards(6) + '</div></div></div>';
+  await loadCategories();
+  try {
+    const res = await api.get('/api/articles?limit=50');
+    const articles = v3Arr(res && res.articles);
+    const body = $('#foryou-body');
+    if (!body) return;
+    if (!articles.length) { body.innerHTML = emptyBox(); return; }
+    const follows = readFollows();
+    const sourceFollows = loadSourceFollows();
+    const bookmarks = loadBookmarks();
+    const queue = loadQueue();
+    const read = readIdSet();
+    const bookmarkedIds = new Set(bookmarks.map((b) => Number(b.id)));
+    const queuedIds = new Set(queue.map((item) => item.id));
+    const catFreq = (items) => {
+      const map = new Map();
+      for (const item of items) {
+        const cat = item && item.category;
+        if (cat) map.set(cat, (map.get(cat) || 0) + 1);
+      }
+      return map;
+    };
+    const bookmarkCats = catFreq(bookmarks);
+    const readCats = catFreq(articles.filter((a) => read.has(Number(a.id))));
+    const bookmarkSources = new Set(bookmarks.map((b) => b.source_name).filter(Boolean));
+    const hasSignals = follows.keywords.length || follows.categories.length || sourceFollows.length || bookmarks.length || read.size;
+    const now = Date.now();
+    const scored = articles.map((a) => {
+      let score = 0;
+      const reasons = [];
+      const haystack = ((a.title || '') + ' ' + (a.description || '') + ' ' + (a.source_name || '')).toLowerCase();
+      for (const kw of follows.keywords) {
+        if (kw && haystack.includes(String(kw).toLowerCase())) {
+          score += 40;
+          reasons.push(v3t('フォロー中の話題「' + kw + '」', 'Followed topic: ' + kw));
+        }
+      }
+      if (a.category && follows.categories.includes(a.category)) {
+        score += 30;
+        reasons.push(v3t('フォロー中の分野', 'Followed field'));
+      }
+      if (a.source_name && sourceFollows.includes(a.source_name)) {
+        score += 30;
+        reasons.push(v3t('フォロー中の情報源', 'Followed source'));
+      }
+      const bc = bookmarkCats.get(a.category) || 0;
+      if (bc) { score += Math.min(24, bc * 6); if (bc >= 2) reasons.push(v3t('よくブックマークする分野', 'Often bookmarked field')); }
+      const rc = readCats.get(a.category) || 0;
+      if (rc) { score += Math.min(20, rc * 4); if (rc >= 2) reasons.push(v3t('よく読む分野', 'Often read field')); }
+      if (a.source_name && bookmarkSources.has(a.source_name)) {
+        score += 10;
+        reasons.push(v3t('よくブックマークする情報源', 'Often bookmarked source'));
+      }
+      const published = new Date(a.published_at || a.created_at || 0).getTime();
+      if (published) {
+        const ageHours = Math.max(0, (now - published) / 3600000);
+        score += Math.max(0, 20 - ageHours / 6);
+        if (ageHours < 6) reasons.push(v3t('新着', 'Just in'));
+      }
+      if (a.featured) score += 5;
+      if (queuedIds.has(Number(a.id))) { score += 8; reasons.push(v3t('あとで読むに追加済み', 'In your reading list')); }
+      if (bookmarkedIds.has(Number(a.id))) score -= 10;
+      if (read.has(Number(a.id))) score -= 35;
+      else if (!reasons.length) reasons.push(v3t('未読', 'Unread'));
+      return { a, score, reasons: [...new Set(reasons)].slice(0, 3) };
+    }).sort((x, y) => y.score - x.score);
+    body.innerHTML =
+      (hasSignals ? '' : '<p class="v3-sub">' + esc(v3t('まだ手がかりが少ないため、新着順に近い並びです。ブックマークやフォローを増やすと、あなた向けの並びに育ちます。', 'Few signals yet, so this is close to newest first. Bookmarks and follows will personalize it.')) + '</p>') +
+      '<div class="grid auto-grid">' + scored.slice(0, 30).map(({ a, reasons }) =>
+        '<div class="v3-reason-card"><div class="v3-reasons">' +
+        reasons.map((r) => '<span class="v3-reason">' + icon('sparkles', 11) + esc(r) + '</span>').join('') +
+        '</div>' + articleCard(a) + '</div>').join('') + '</div>';
+    enhanceNav(body);
+  } catch (err) {
+    const body = $('#foryou-body');
+    if (body) body.innerHTML = errorBox(err);
+  }
+}
+
+/* ---------------- あとで読む ---------------- */
+let v3QueueUnreadOnly = false;
+function renderQueue(app) {
+  setDocMeta(v3t('あとで読む', 'Read later') + ' | INFOLD', v3t('あとで読む記事の一覧', 'Your reading list'), '', '/queue');
+  const all = loadQueue();
+  const list = v3QueueUnreadOnly ? all.filter((item) => item.progress < 0.9) : all;
+  app.innerHTML = '<div class="container v3-page page-enter">' +
+    v3PageHead(v3t('あとで読む', 'Read later'),
+      v3t('気になった記事をここにためて、続きから読めます。追加した記事はオフライン用にも保存を試みます。', 'Save articles here and pick up where you left off. Saved articles are also cached for offline reading when possible.'),
+      '<button type="button" class="filter-pill' + (v3QueueUnreadOnly ? ' active' : '') + '" aria-pressed="' + v3QueueUnreadOnly + '" id="queue-unread-toggle">' + esc(v3t('未読のみ（進捗90%未満）', 'Unread only (under 90%)')) + '</button>' +
+      '<a class="btn btn-ghost btn-sm" data-nav="/foryou">For You</a>' +
+      '<a class="btn btn-ghost btn-sm" data-nav="/bookmarks">' + esc(t('nav.bookmarks')) + '</a>') +
+    (list.length
+      ? '<div class="grid auto-grid">' + list.map((item) => {
+          const pct = Math.round(item.progress * 100);
+          return '<div class="v3-reason-card">' + articleCard(item) +
+            '<div class="v3-queue-meta"><span>' + esc(v3t('読了進捗', 'Progress')) + ' ' + pct + '%</span>' +
+            '<span class="v3-progress" role="progressbar" aria-valuenow="' + pct + '" aria-valuemin="0" aria-valuemax="100"><span style="width:' + pct + '%"></span></span>' +
+            (item.addedAt ? '<span>' + esc(fmtDate(item.addedAt)) + '</span>' : '') +
+            '<button type="button" class="btn btn-ghost btn-sm" data-v3-queue-remove="' + item.id + '">' + icon('trash-2', 13) + esc(v3t('削除', 'Remove')) + '</button></div></div>';
+        }).join('') + '</div>'
+      : stateBox(icon('clock'), v3t('あとで読む記事はまだありません', 'Nothing saved yet'),
+          v3t('記事カードの時計ボタン、または記事ページの「あとで読む」から追加できます。', 'Use the clock button on a card or on the article page.'))) +
+    '</div>';
+  const toggle = $('#queue-unread-toggle', app);
+  if (toggle) toggle.onclick = () => { v3QueueUnreadOnly = !v3QueueUnreadOnly; renderQueue(app); };
+  enhanceNav(app);
+}
+
+/* ---------------- ダイジェスト / 週次まとめ ---------------- */
+function v3SlotLabel(slot) {
+  if (slot == null || slot === '') return '';
+  const s = String(slot);
+  const known = {
+    morning: v3t('朝の枠', 'Morning'), noon: v3t('昼の枠', 'Midday'), evening: v3t('夜の枠', 'Evening'),
+    '08:00': v3t('朝 08:00 の枠', '08:00 slot'), '12:00': v3t('昼 12:00 の枠', '12:00 slot'), '20:00': v3t('夜 20:00 の枠', '20:00 slot'),
+  };
+  return known[s] || (v3t('枠', 'Slot') + ' ' + s);
+}
+async function renderDigest(app, range) {
+  const weekly = range === 'week';
+  const title = weekly ? v3t('週次まとめ', 'Weekly roundup') : v3t('今日のダイジェスト', "Today's digest");
+  setDocMeta(title + ' | INFOLD', title, '', weekly ? '/weekly' : '/digest');
+  app.innerHTML = '<div class="container v3-page page-enter">' +
+    v3PageHead(title,
+      weekly
+        ? v3t('この1週間で押さえておきたい記事のまとめです。', 'The stories worth catching up on from this week.')
+        : v3t('朝・昼・夜の自動投稿枠から、今日の3本をまとめました。', "Today's three stories from the morning, midday and evening slots."),
+      '<a class="btn btn-ghost btn-sm' + (!weekly ? ' btn-primary' : '') + '" data-nav="/digest">' + esc(v3t('今日のダイジェスト', "Today's digest")) + '</a>' +
+      '<a class="btn btn-ghost btn-sm' + (weekly ? ' btn-primary' : '') + '" data-nav="/weekly">' + esc(v3t('週次まとめ', 'Weekly roundup')) + '</a>') +
+    '<div id="digest-body"><div class="grid auto-grid">' + skeletonCards(3) + '</div></div></div>';
+  await loadCategories();
+  try {
+    const res = await api.get('/api/v3/digest?range=' + (weekly ? 'week' : 'today'));
+    const articles = v3Arr(res && res.articles);
+    const body = $('#digest-body');
+    if (!body) return;
+    if (!articles.length) {
+      body.innerHTML = stateBox(icon('newspaper'),
+        weekly ? v3t('今週のまとめはまだありません', 'No weekly roundup yet') : v3t('今日のダイジェストはまだありません', 'No digest for today yet'),
+        v3t('次の自動投稿枠のあとに、ここへまとめが並びます。', 'It will appear here after the next posting slot.'));
+      return;
+    }
+    body.innerHTML = '<div class="grid auto-grid">' + articles.map((a) =>
+      '<div class="v3-reason-card">' +
+      (a.slot != null && a.slot !== '' ? '<div><span class="v3-slot">' + icon('clock', 12) + esc(v3SlotLabel(a.slot)) + '</span></div>' : '') +
+      articleCard(a) + '</div>').join('') + '</div>';
+    enhanceNav(body);
+  } catch (err) {
+    const body = $('#digest-body');
+    if (body) body.innerHTML = errorBox(err);
+  }
+}
+
+/* ---------------- トップのキュレーション枠 ---------------- */
+async function injectHomeCuration(app) {
+  try {
+    if (currentPath() !== '/' || $('#v3-curation', app)) return;
+    const res = await api.get('/api/v3/curation');
+    if (currentPath() !== '/' || $('#v3-curation', app)) return;
+    const cols = [
+      [v3t('今日の注目', "Today's picks"), 'star', v3Arr(res && res.today)],
+      [v3t('週間人気', 'Popular this week'), 'chart', v3Arr(res && res.weeklyPopular)],
+      [v3t('特集', 'Special'), 'layers', v3Arr(res && res.special)],
+    ].filter((col) => col[2].length);
+    if (!cols.length) return;
+    const section = document.createElement('section');
+    section.className = 'section';
+    section.id = 'v3-curation';
+    section.innerHTML = '<div class="container">' +
+      '<div class="section-head"><div><div class="category-kicker">Curation / INFOLD 3.0</div>' +
+      '<h2 class="section-title">' + esc(v3t('キュレーション', 'Curation')) + '</h2></div>' +
+      '<a class="view-all" data-nav="/digest">' + esc(v3t('ダイジェストを見る', 'View digest')) + ' ' + icon('arrow-right', 14) + '</a></div>' +
+      '<div class="v3-curation-grid">' + cols.map(([label, ic, items]) =>
+        '<div class="v3-curation-col"><h3>' + icon(ic, 16) + esc(label) + '</h3>' +
+        '<div class="smart-feed">' + items.slice(0, 5).map((a) => articleRow(a)).join('') + '</div></div>').join('') +
+      '</div></div>';
+    const about = $('.about-infolf', app);
+    if (about && about.parentNode) about.parentNode.insertBefore(section, about);
+    else { const home = $('.home', app); if (home) home.appendChild(section); else return; }
+    enhanceNav(section);
+  } catch (_) { /* curation is additive: never break the home page */ }
+}
+
+/* ---------------- 情報源フォロー / OPML ---------------- */
+async function renderSources(app) {
+  setDocMeta(v3t('情報源フォロー', 'Follow sources') + ' | INFOLD', v3t('情報源をフォローして新着を追う', 'Follow sources and track their latest stories'), '', '/sources');
+  app.innerHTML = '<div class="container v3-page page-enter">' +
+    v3PageHead(v3t('情報源フォロー', 'Follow sources'),
+      v3t('フォローした情報源の記事が下にまとまり、For You の並びにも反映されます。フォローはこの端末に保存されます。', 'Followed sources collect below and feed into For You. Follows are stored on this device.'),
+      '<a class="btn btn-ghost btn-sm" data-nav="/foryou">For You</a>' +
+      '<a class="btn btn-primary btn-sm" href="/api/v3/opml" download>' + icon('download', 14) + esc(v3t('OPMLをエクスポート', 'Export OPML')) + '</a>') +
+    '<div class="v3-box"><h2>' + esc(v3t('OPMLをインポート', 'Import OPML')) + '</h2>' +
+    '<p class="v3-note">' + esc(v3t('他のフィードリーダーから書き出したOPMLを読み込み、フィード名を情報源フォロー候補として取り込みます。', 'Load an OPML file from another feed reader and bring its feed titles in as source-follow candidates.')) + '</p>' +
+    '<div class="v3-actions" style="margin:0"><button type="button" class="btn btn-ghost btn-sm" id="opml-import-btn">' + icon('upload', 14) + esc(v3t('OPMLファイルを選ぶ', 'Choose OPML file')) + '</button>' +
+    '<input type="file" id="opml-import-file" accept=".opml,.xml,text/xml,application/xml" hidden></div>' +
+    '<div id="opml-result"></div></div>' +
+    '<div id="sources-body"><div class="skeleton sk-line w90" style="margin-top:24px"></div><div class="skeleton sk-line w60"></div></div>' +
+    '<section class="section" id="source-feed-section"><div class="section-head"><h2 class="section-title">' +
+    esc(v3t('フォロー中の情報源の新着', 'Latest from followed sources')) + '</h2></div><div id="source-feed">' +
+    '<div class="skeleton sk-line w90"></div></div></section></div>';
+  const fileInput = $('#opml-import-file', app);
+  const importBtn = $('#opml-import-btn', app);
+  if (importBtn && fileInput) importBtn.onclick = () => fileInput.click();
+  if (fileInput) fileInput.onchange = async () => {
+    const file = fileInput.files && fileInput.files[0];
+    fileInput.value = '';
+    if (!file) return;
+    const resultBox = $('#opml-result', app);
+    if (file.size > 1024 * 1024) { toast(v3t('ファイルが大きすぎます（1MBまで）', 'File too large (1MB max)'), 'error'); return; }
+    if (resultBox) resultBox.innerHTML = '<p class="v3-note" style="margin-top:14px">' + esc(t('common.loading')) + '</p>';
+    try {
+      const opml = await file.text();
+      const res = await api.post('/api/v3/opml/import', { opml });
+      const feeds = v3Arr(res && res.feeds);
+      if (!resultBox) return;
+      if (!feeds.length) {
+        resultBox.innerHTML = '<p class="v3-note" style="margin-top:14px">' + esc(v3t('フィードが見つかりませんでした。OPMLファイルか確認してください。', 'No feeds found. Check that this is an OPML file.')) + '</p>';
+        return;
+      }
+      const followed = loadSourceFollows();
+      resultBox.innerHTML = '<p class="v3-note" style="margin-top:14px">' +
+        esc(v3t(feeds.length + ' 件のフィードを読み込みました。名前がINFOLDの情報源名と一致するものは、そのままフォローとして効きます。',
+          'Loaded ' + feeds.length + ' feeds. Titles matching an INFOLD source name work as follows right away.')) + '</p>' +
+        '<div class="v3-actions"><button type="button" class="btn btn-primary btn-sm" id="opml-follow-all">' +
+        esc(v3t('すべて情報源フォローに追加', 'Add all as source follows')) + '</button></div>' +
+        '<ul class="v3-feed-list">' + feeds.map((f) => {
+          const title = String(f.title || f.xmlUrl || '');
+          const url = safeUrl(f.htmlUrl) || safeUrl(f.xmlUrl);
+          return '<li><strong>' + esc(title) + '</strong>' +
+            (followed.includes(title) ? ' <span class="badge badge-ok">' + esc(v3t('フォロー中', 'Following')) + '</span>' : '') +
+            (url ? '<span class="v3-feed-url">' + esc(url) + '</span>' : '') + '</li>';
+        }).join('') + '</ul>';
+      const allBtn = $('#opml-follow-all', app);
+      if (allBtn) allBtn.onclick = () => {
+        const titles = feeds.map((f) => String(f.title || '').trim()).filter(Boolean);
+        writeSourceFollows([...loadSourceFollows(), ...titles]);
+        toast(v3t('情報源フォローに追加しました', 'Added to source follows'), 'success');
+        render();
+      };
+    } catch (err) {
+      if (resultBox) resultBox.innerHTML = '<p class="v3-note" style="margin-top:14px">' + esc(v3t('インポートに失敗しました。', 'Import failed.')) + '</p>';
+      toast(err && err.isNetwork ? t('toast.network') : t('toast.error'), 'error');
+    }
+  };
+  await loadCategories();
+  const paintFeed = async () => {
+    const feedBox = $('#source-feed', app);
+    if (!feedBox) return;
+    const followed = loadSourceFollows();
+    if (!followed.length) {
+      feedBox.innerHTML = stateBox(icon('rss'), v3t('まだ情報源をフォローしていません', 'No sources followed yet'),
+        v3t('上の一覧からフォローすると、その情報源の新着がここに並びます。', 'Follow a source above and its latest stories will collect here.'));
+      return;
+    }
+    try {
+      const res = await api.get('/api/articles?limit=50');
+      const items = v3Arr(res && res.articles).filter((a) => a.source_name && followed.includes(a.source_name));
+      feedBox.innerHTML = items.length
+        ? '<div class="smart-feed">' + items.map((a) => articleRow(a)).join('') + '</div>'
+        : stateBox(icon('inbox'), v3t('フォロー中の情報源の新着はまだありません', 'Nothing new from followed sources yet'),
+            v3t('直近の記事の中に、フォロー中の情報源の記事がありませんでした。', 'No recent articles from your followed sources.'));
+      enhanceNav(feedBox);
+    } catch (err) {
+      feedBox.innerHTML = errorBox(err);
+    }
+  };
+  try {
+    const res = await api.get('/api/v3/sources');
+    const sources = v3Arr(res && res.sources);
+    const body = $('#sources-body', app);
+    if (!body) return;
+    const paintList = (filter) => {
+      const followed = loadSourceFollows();
+      const visible = sources.filter((s) => !filter || String(s.name || '').toLowerCase().includes(filter));
+      const listBox = $('#sources-list', app);
+      if (!listBox) return;
+      listBox.innerHTML = visible.length
+        ? visible.map((s) => {
+            const active = followed.includes(s.name);
+            return '<div class="v3-source-row"><span class="v3-source-name">' + esc(s.name) + '</span>' +
+              (s.count != null ? '<span class="v3-source-count">' + esc(s.count) + ' ' + esc(v3t('件', 'articles')) + '</span>' : '') +
+              '<button type="button" class="btn ' + (active ? 'btn-primary' : 'btn-ghost') + ' btn-sm" data-v3-source-follow="' + esc(s.name) + '" aria-pressed="' + active + '">' +
+              icon(active ? 'check' : 'rss', 14) + esc(active ? v3t('フォロー中', 'Following') : v3t('フォロー', 'Follow')) + '</button></div>';
+          }).join('')
+        : stateBox(icon('search'), t('search.noResults'), '');
+    };
+    body.innerHTML = '<div class="v3-box"><h2>' + esc(v3t('情報源一覧', 'All sources')) + '</h2>' +
+      '<p class="v3-note">' + esc(v3t('フォロー中 ' + loadSourceFollows().length + ' 件', loadSourceFollows().length + ' followed')) + '</p>' +
+      '<input class="input" type="search" id="sources-filter" placeholder="' + esc(v3t('情報源名で絞り込む', 'Filter by source name')) + '" style="max-width:420px;margin-bottom:8px">' +
+      '<div id="sources-list"></div></div>';
+    paintList('');
+    const filterInput = $('#sources-filter', app);
+    if (filterInput) filterInput.addEventListener('input', () => paintList(filterInput.value.trim().toLowerCase()));
+    body.addEventListener('click', (e) => {
+      const btn = e.target.closest && e.target.closest('[data-v3-source-follow]');
+      if (!btn) return;
+      const name = btn.getAttribute('data-v3-source-follow');
+      const active = toggleSourceFollow(name);
+      toast(active ? v3t(name + ' をフォローしました', 'Following ' + name) : v3t(name + ' のフォローを外しました', 'Unfollowed ' + name), 'success');
+      paintList(filterInput ? filterInput.value.trim().toLowerCase() : '');
+      paintFeed();
+    });
+  } catch (err) {
+    const body = $('#sources-body', app);
+    if (body) body.innerHTML = errorBox(err);
+  }
+  paintFeed();
+}
+
+/* ---------------- 読書統計 ---------------- */
+async function renderStats(app) {
+  setDocMeta(v3t('読書統計', 'Reading stats') + ' | INFOLD', v3t('この端末での読書の記録', 'Your reading record on this device'), '', '/stats');
+  const read = loadReadArticles();
+  const bookmarks = loadBookmarks();
+  const queue = loadQueue();
+  const dated = read.filter((r) => r.read_at && !isNaN(new Date(r.read_at).getTime()));
+  const weekAgo = Date.now() - 7 * 24 * 3600000;
+  const weekCount = dated.filter((r) => new Date(r.read_at).getTime() >= weekAgo).length;
+  const progressAvg = queue.length
+    ? Math.round((queue.reduce((sum, item) => sum + item.progress, 0) / queue.length) * 100)
+    : null;
+  app.innerHTML = '<div class="container v3-page page-enter">' +
+    v3PageHead(v3t('読書統計', 'Reading stats'),
+      v3t('この端末に残っている既読・ブックマーク・あとで読むの記録から集計しています。', 'Computed from the read, bookmark and reading-list records on this device.'),
+      '<a class="btn btn-ghost btn-sm" data-nav="/foryou">For You</a>' +
+      '<a class="btn btn-ghost btn-sm" data-nav="/queue">' + esc(v3t('あとで読む', 'Read later')) + '</a>') +
+    '<div class="v3-stat-grid">' +
+    '<div class="v3-stat"><div class="v3-stat-num">' + (dated.length ? weekCount : read.length) + '</div><div class="v3-stat-label">' +
+      esc(dated.length ? v3t('直近7日に読んだ記事', 'Read in the last 7 days') : v3t('既読の総数（日時の記録がないため総数を表示）', 'Total read (no timestamps recorded)')) + '</div></div>' +
+    '<div class="v3-stat"><div class="v3-stat-num">' + read.length + '</div><div class="v3-stat-label">' + esc(v3t('既読の総数', 'Total read')) + '</div></div>' +
+    '<div class="v3-stat"><div class="v3-stat-num">' + bookmarks.length + '</div><div class="v3-stat-label">' + esc(t('nav.bookmarks')) + '</div></div>' +
+    '<div class="v3-stat"><div class="v3-stat-num">' + queue.length + '</div><div class="v3-stat-label">' + esc(v3t('あとで読む', 'Read later')) + '</div></div>' +
+    '<div class="v3-stat"><div class="v3-stat-num">' + (progressAvg == null ? '—' : progressAvg + '%') + '</div><div class="v3-stat-label">' +
+      esc(v3t('あとで読むの平均読了率', 'Average reading-list progress')) + '</div></div>' +
+    '<div class="v3-stat"><div class="v3-stat-num">' + loadSourceFollows().length + '</div><div class="v3-stat-label">' + esc(v3t('フォロー中の情報源', 'Followed sources')) + '</div></div>' +
+    '</div>' +
+    '<div class="v3-box"><h2>' + esc(v3t('よく読む話題', 'Topics you read most')) + '</h2>' +
+    '<p class="v3-note">' + esc(v3t('ブックマークと、取得できた範囲の既読記事のカテゴリを集計しています。', 'Categories from bookmarks plus read articles we could look up.')) + '</p>' +
+    '<div id="stats-cats"><div class="skeleton sk-line w60"></div></div></div>' +
+    '<div class="v3-box"><h2>' + esc(v3t('よくブックマークする情報源', 'Sources you bookmark most')) + '</h2><div id="stats-sources"></div></div>' +
+    '</div>';
+  const barRows = (entries, labelOf) => {
+    if (!entries.length) return '<p class="v3-note" style="margin:0">' + esc(v3t('まだ記録がありません。記事を読むとここに集計されます。', 'Nothing yet. Read some articles and this fills in.')) + '</p>';
+    const max = Math.max(...entries.map((e) => e[1]));
+    return entries.map(([key, count]) =>
+      '<div class="v3-bar-row"><span class="v3-bar-label">' + esc(labelOf(key)) + '</span>' +
+      '<span class="v3-progress"><span style="width:' + Math.round((count / max) * 100) + '%"></span></span>' +
+      '<span class="v3-bar-num">' + count + '</span></div>').join('');
+  };
+  const sourceCounts = new Map();
+  for (const b of bookmarks) if (b.source_name) sourceCounts.set(b.source_name, (sourceCounts.get(b.source_name) || 0) + 1);
+  const srcBox = $('#stats-sources', app);
+  if (srcBox) srcBox.innerHTML = barRows([...sourceCounts.entries()].sort((a, b) => b[1] - a[1]).slice(0, 8), (k) => k);
+  await loadCategories();
+  const catCounts = new Map();
+  for (const b of bookmarks) if (b.category) catCounts.set(b.category, (catCounts.get(b.category) || 0) + 1);
+  try {
+    const res = await api.get('/api/articles?limit=50');
+    const readIds = readIdSet();
+    for (const a of v3Arr(res && res.articles)) {
+      if (readIds.has(Number(a.id)) && a.category) catCounts.set(a.category, (catCounts.get(a.category) || 0) + 1);
+    }
+  } catch (_) { /* bookmarks-only aggregate still renders */ }
+  const catBox = $('#stats-cats', app);
+  if (catBox) catBox.innerHTML = barRows([...catCounts.entries()].sort((a, b) => b[1] - a[1]).slice(0, 8), (k) => categoryName(k));
+}
+
+/* ---------------- 記事ページ下部 (3.0) ---------------- */
+const V3_REACTIONS = [
+  ['like', 'heart', 'いいね', 'Like'],
+  ['insight', 'lightbulb', '学び', 'Insightful'],
+  ['surprise', 'zap', '驚き', 'Surprising'],
+];
+let v3TurnstileLoading = null;
+function loadTurnstileScript() {
+  if (window.turnstile) return Promise.resolve(window.turnstile);
+  if (v3TurnstileLoading) return v3TurnstileLoading;
+  v3TurnstileLoading = new Promise((resolve, reject) => {
+    const s = document.createElement('script');
+    s.src = 'https://challenges.cloudflare.com/turnstile/v0/api.js?render=explicit';
+    s.async = true;
+    s.onload = () => resolve(window.turnstile || null);
+    s.onerror = () => { v3TurnstileLoading = null; reject(new Error('turnstile_load_failed')); };
+    document.head.appendChild(s);
+  });
+  return v3TurnstileLoading;
+}
+
+function injectArticleV3(app, a) {
+  if (!a || !app) return;
+  const page = $('.article-page', app);
+  if (!page || $('#v3-article-extra', app)) return;
+  // あとで読むボタン（ブックマークと並べる）
+  const shareActions = $('.share-actions', app);
+  if (shareActions && !shareActions.querySelector('[data-queue]')) {
+    const bm = shareActions.querySelector('[data-bookmark]');
+    const tmp = document.createElement('span');
+    tmp.innerHTML = queueBtn(a, true);
+    const btn = tmp.firstElementChild;
+    if (btn) {
+      if (bm && bm.parentNode === shareActions) shareActions.insertBefore(btn, bm.nextSibling);
+      else shareActions.appendChild(btn);
+    }
+  }
+  if (isQueued(a.id)) cacheArticleForOffline(a.id);
+  const extra = document.createElement('div');
+  extra.id = 'v3-article-extra';
+  extra.innerHTML =
+    '<section class="v3-box" id="v3-reactions-box"><h2>' + esc(v3t('リアクション', 'Reactions')) + '</h2>' +
+    '<div class="v3-reactions" id="v3-reactions">' +
+    V3_REACTIONS.map(([key, ic, ja, en]) =>
+      '<button type="button" class="v3-reaction-btn" data-v3-reaction="' + key + '" aria-pressed="false">' +
+      icon(ic, 16) + esc(v3t(ja, en)) + '<span class="v3-reaction-count" data-v3-reaction-count="' + key + '">0</span></button>').join('') +
+    '</div></section>' +
+    '<section class="v3-box" id="v3-compare-box" hidden><h2>' + esc(v3t('同じ話題を出典ごとに比べる', 'Same story, by source')) + '</h2>' +
+    '<p class="v3-note">' + esc(v3t('同じ話題を扱った記事を、出典ごとに並べています。見出しや切り口の違いを見比べられます。', 'Coverage of the same story grouped by source, so headlines and angles can be compared.')) + '</p>' +
+    '<div id="v3-compare"></div></section>' +
+    '<section class="v3-box" id="v3-share-box"><h2>' + esc(v3t('共有カード', 'Share card')) + '</h2>' +
+    '<p class="v3-note">' + esc(v3t('この記事の共有用カード画像です。ダウンロードしてSNSなどに貼れます。', 'A shareable card image for this article. Download it for social posts.')) + '</p>' +
+    '<img class="v3-share-preview" id="v3-share-img" src="/api/v3/share/' + Number(a.id) + '.svg" alt="' + esc(v3t('共有カード', 'Share card')) + '" loading="lazy">' +
+    '<div class="v3-actions" style="margin-bottom:0">' +
+    '<a class="btn btn-primary btn-sm" href="/api/v3/share/' + Number(a.id) + '.svg" download="infold-share-' + Number(a.id) + '.svg">' + icon('download', 14) + esc(v3t('カードをダウンロード', 'Download card')) + '</a>' +
+    '<button type="button" class="btn btn-ghost btn-sm" data-v3-share-copy="' + Number(a.id) + '">' + icon('copy', 14) + esc(v3t('カードのリンクをコピー', 'Copy card link')) + '</button>' +
+    '<a class="btn btn-ghost btn-sm" href="/api/v3/share/' + Number(a.id) + '.svg" target="_blank" rel="noopener noreferrer">' + icon('external-link', 14) + esc(v3t('新しいタブで開く', 'Open in new tab')) + '</a>' +
+    '</div></section>' +
+    '<section class="v3-box" id="v3-comments-box"><h2>' + icon('message-circle', 17) + ' ' + esc(v3t('コメント', 'Comments')) + '</h2>' +
+    '<div id="v3-comments"><div class="skeleton sk-line w90"></div><div class="skeleton sk-line w60"></div></div>' +
+    '<div id="v3-comment-form-area"></div></section>';
+  page.appendChild(extra);
+  const shareImg = $('#v3-share-img', extra);
+  if (shareImg) shareImg.onerror = () => { shareImg.remove(); };
+  enhanceNav(extra);
+  loadReactions(extra, a.id);
+  loadCompare(extra, a);
+  loadComments(extra, a.id);
+}
+
+async function loadReactions(root, articleId) {
+  const paint = (data) => {
+    const counts = (data && data.counts) || {};
+    const mine = v3Arr(data && data.mine);
+    root.querySelectorAll('[data-v3-reaction]').forEach((btn) => {
+      const key = btn.getAttribute('data-v3-reaction');
+      const active = mine.includes(key);
+      btn.classList.toggle('active', active);
+      btn.setAttribute('aria-pressed', String(active));
+      const countEl = btn.querySelector('[data-v3-reaction-count]');
+      if (countEl) countEl.textContent = String(v3Num(counts[key]));
+    });
+  };
+  try {
+    paint(await api.get('/api/v3/articles/' + articleId + '/reactions'));
+  } catch (_) { /* counts stay at 0; tapping still tries the POST */ }
+  root.querySelectorAll('[data-v3-reaction]').forEach((btn) => {
+    btn.onclick = async () => {
+      const key = btn.getAttribute('data-v3-reaction');
+      btn.disabled = true;
+      try {
+        const res = await api.post('/api/v3/articles/' + articleId + '/reactions', { type: key, reaction: key });
+        paint(res);
+      } catch (err) {
+        if (err && err.status === 401) toast(v3t('リアクションにはログインが必要です', 'Log in to react'), 'error');
+        else toast(err && err.isNetwork ? t('toast.network') : t('toast.error'), 'error');
+      } finally {
+        btn.disabled = false;
+      }
+    };
+  });
+}
+
+async function loadCompare(root, a) {
+  try {
+    const res = await api.get('/api/v3/articles/' + a.id + '/compare');
+    const related = v3Arr(res && res.related).filter((r) => r && Number(r.id) !== Number(a.id));
+    if (!related.length || !document.body.contains(root)) return;
+    const groups = new Map();
+    const selfSource = (res && res.article && res.article.source_name) || a.source_name || 'INFOLD';
+    groups.set(selfSource, [{ id: a.id, title: a.title, source_name: selfSource, published_at: a.published_at || a.created_at, self: true }]);
+    for (const r of related) {
+      const src = r.source_name || v3t('出典不明', 'Unknown source');
+      if (!groups.has(src)) groups.set(src, []);
+      groups.get(src).push(r);
+    }
+    const box = $('#v3-compare', root);
+    const section = $('#v3-compare-box', root);
+    if (!box || !section) return;
+    box.innerHTML = [...groups.entries()].map(([src, items]) =>
+      '<div class="v3-compare-group"><h3>' + esc(src) + '</h3><div class="smart-feed">' +
+      items.map((r) => r.self
+        ? '<div class="feed-item" aria-current="true"><div class="feed-body"><h3>' + esc(r.title) + '</h3>' +
+          '<div class="feed-meta"><span class="badge badge-primary">' + esc(v3t('この記事', 'This article')) + '</span>' +
+          '<time>' + esc(fmtDate(r.published_at)) + '</time></div></div></div>'
+        : articleRow(r)).join('') +
+      '</div></div>').join('');
+    section.hidden = false;
+    enhanceNav(section);
+  } catch (_) { /* compare is additive: hide on failure */ }
+}
+
+async function loadComments(root, articleId) {
+  const listBox = $('#v3-comments', root);
+  const formArea = $('#v3-comment-form-area', root);
+  if (!listBox || !formArea) return;
+  let data = null;
+  try {
+    data = await api.get('/api/v3/articles/' + articleId + '/comments');
+  } catch (err) {
+    listBox.innerHTML = '<p class="v3-note" style="margin:0">' +
+      esc(err && err.isNetwork ? t('common.offline') : v3t('コメントを読み込めませんでした。', 'Could not load comments.')) + '</p>';
+    formArea.innerHTML = '';
+    return;
+  }
+  if (!document.body.contains(root)) return;
+  const comments = v3Arr(data && data.comments);
+  listBox.innerHTML = comments.length
+    ? comments.map((c) =>
+        '<div class="v3-comment"><div class="v3-comment-head">' +
+        '<span class="v3-comment-author">' + esc(c.author || v3t('読者', 'Reader')) + '</span>' +
+        '<span class="v3-comment-date">' + esc(fmtDate(c.created_at, true)) + '</span>' +
+        '<button type="button" class="v3-report-btn" data-v3-report="' + Number(c.id) + '">' + icon('flag', 12) + esc(v3t('通報', 'Report')) + '</button>' +
+        '</div><p class="v3-comment-body">' + esc(c.body) + '</p></div>').join('')
+    : '<p class="v3-note" style="margin:0">' + esc(v3t('まだコメントはありません。最初のコメントをどうぞ。', 'No comments yet. Be the first.')) + '</p>';
+  const siteKey = data && data.turnstileSiteKey;
+  const canPost = !!(data && data.canPost);
+  // canPost is the server's verdict (login + Turnstile configured), so it
+  // wins over the possibly still-loading local reader state.
+  if (!canPost || !siteKey) {
+    if (siteKey && !state.reader) {
+      formArea.innerHTML = '<div class="v3-actions" style="margin-bottom:0"><span class="hint">' +
+        esc(v3t('コメントの投稿にはログインが必要です。', 'Log in to post a comment.')) + '</span>' +
+        '<a class="btn btn-primary btn-sm" data-nav="/account">' + esc(t('account.signIn')) + '</a></div>';
+      enhanceNav(formArea);
+    } else {
+      formArea.innerHTML = '<p class="v3-note" style="margin:14px 0 0">' +
+        esc(v3t('コメント投稿は準備中です。', 'Comment posting is being prepared.')) +
+        (!state.reader ? ' ' + esc(v3t('投稿にはログインも必要です。', 'Posting also requires login.')) : '') + '</p>';
+    }
+    return;
+  }
+  formArea.innerHTML =
+    '<form class="v3-comment-form" id="v3-comment-form">' +
+    '<label class="field">' + esc(v3t('コメント（150文字まで）', 'Comment (150 characters max)')) +
+    '<textarea class="input" id="v3-comment-body" maxlength="150" placeholder="' + esc(v3t('この記事への感想や補足をどうぞ', 'Your take or extra context')) + '"></textarea></label>' +
+    '<div class="v3-turnstile" id="v3-turnstile"></div>' +
+    '<div class="v3-comment-form-foot"><span class="v3-char-count" id="v3-char-count">0 / 150</span>' +
+    '<button type="submit" class="btn btn-primary btn-sm" id="v3-comment-submit">' + icon('send', 14) + esc(v3t('投稿する', 'Post')) + '</button>' +
+    '<span class="hint" id="v3-comment-msg"></span></div></form>';
+  const textarea = $('#v3-comment-body', formArea);
+  const counter = $('#v3-char-count', formArea);
+  const msg = $('#v3-comment-msg', formArea);
+  textarea.addEventListener('input', () => {
+    const len = [...textarea.value].length;
+    counter.textContent = len + ' / 150';
+    counter.classList.toggle('over', len > 150);
+  });
+  let turnstileToken = '';
+  let widgetId = null;
+  // Load the widget without blocking the submit handler registration:
+  // a slow/blocked Turnstile script must not leave the form inert.
+  loadTurnstileScript().then((turnstile) => {
+    const holder = $('#v3-turnstile', formArea);
+    if (turnstile && holder && document.body.contains(holder)) {
+      widgetId = turnstile.render(holder, {
+        sitekey: siteKey,
+        theme: state.theme === 'light' ? 'light' : 'dark',
+        callback: (token) => { turnstileToken = token || ''; },
+        'expired-callback': () => { turnstileToken = ''; },
+        'error-callback': () => { turnstileToken = ''; },
+      });
+    }
+  }).catch(() => {
+    if (msg) msg.textContent = v3t('認証ウィジェットを読み込めませんでした。再読み込みしてください。', 'Could not load the verification widget. Please reload.');
+  });
+  $('#v3-comment-form', formArea).addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const body = textarea.value.trim();
+    if (!body) { toast(v3t('コメントを入力してください', 'Enter a comment'), 'error'); return; }
+    if ([...body].length > 150) { toast(v3t('コメントは150文字までです', 'Comments are limited to 150 characters'), 'error'); return; }
+    if (!turnstileToken) { toast(v3t('認証チェックを完了してください', 'Complete the verification check'), 'error'); return; }
+    const btn = $('#v3-comment-submit', formArea);
+    btn.disabled = true;
+    try {
+      await api.post('/api/v3/articles/' + articleId + '/comments', { body, turnstileToken });
+      toast(v3t('コメントを投稿しました', 'Comment posted'), 'success');
+      loadComments(root, articleId);
+    } catch (err) {
+      const code = err && err.data && err.data.error;
+      if ((err && err.status === 503) || code === 'turnstile_not_configured') {
+        formArea.innerHTML = '<p class="v3-note" style="margin:14px 0 0">' +
+          esc(v3t('コメント投稿は準備中です。', 'Comment posting is being prepared.')) + '</p>';
+        return;
+      }
+      if (err && err.status === 401) {
+        formArea.innerHTML = '<div class="v3-actions" style="margin-bottom:0"><span class="hint">' +
+          esc(v3t('コメントの投稿にはログインが必要です。', 'Log in to post a comment.')) + '</span>' +
+          '<a class="btn btn-primary btn-sm" data-nav="/account">' + esc(t('account.signIn')) + '</a></div>';
+        enhanceNav(formArea);
+        return;
+      }
+      toast(err && err.isNetwork ? t('toast.network') : v3t('投稿に失敗しました。時間をおいて試してください。', 'Posting failed. Try again later.'), 'error');
+      if (window.turnstile && widgetId != null) { try { window.turnstile.reset(widgetId); } catch (_) {} }
+      turnstileToken = '';
+      btn.disabled = false;
+    }
+  });
+}
+
+/* 読了進捗: 記事ページのスクロール量を queue の progress へ保存し、
+   上部に細い進捗バーも出す。 */
+let v3ProgressRaf = 0;
+function updateArticleProgress() {
+  const m = currentPath().match(/^\/article\/(\d+)$/);
+  let bar = $('#v3-readbar');
+  if (!m) { if (bar) bar.remove(); return; }
+  const prose = $('.prose');
+  if (!prose) return;
+  const rect = prose.getBoundingClientRect();
+  const readPx = window.scrollY + window.innerHeight - rect.top;
+  const progress = Math.min(1, Math.max(0, readPx / Math.max(1, rect.height)));
+  if (!bar) {
+    bar = document.createElement('div');
+    bar.id = 'v3-readbar';
+    bar.className = 'v3-readbar';
+    document.body.appendChild(bar);
+  }
+  bar.style.width = (progress * 100).toFixed(1) + '%';
+  saveQueueProgress(Number(m[1]), progress);
+}
+window.addEventListener('scroll', () => {
+  if (v3ProgressRaf) return;
+  v3ProgressRaf = requestAnimationFrame(() => { v3ProgressRaf = 0; updateArticleProgress(); });
+}, { passive: true });
+
+/* ---------------- 管理画面: 分析 / コメント管理 ---------------- */
+function injectAdminV3() {
+  const analyticsBox = $('#v3-analytics-body');
+  if (analyticsBox) {
+    api.get('/api/admin/v3/analytics').then((res) => {
+      const box = $('#v3-analytics-body');
+      if (!box) return;
+      const popular = v3Arr(res && (res.popularArticles || res.popular || res.topArticles || res.articles));
+      const sources = v3Arr(res && (res.sourceReactions || res.sources || res.bySource));
+      const auto = (res && (res.automation || res.autoPost || res.automationStats)) || {};
+      let rate = auto.successRate != null ? v3Num(auto.successRate)
+        : auto.success_rate != null ? v3Num(auto.success_rate)
+        : auto.rate != null ? v3Num(auto.rate) : null;
+      if (rate != null && rate <= 1) rate = rate * 100;
+      const success = auto.success != null ? v3Num(auto.success) : (auto.succeeded != null ? v3Num(auto.succeeded) : null);
+      const total = auto.total != null ? v3Num(auto.total) : null;
+      if (rate == null && success != null && total) rate = (success / total) * 100;
+      const countOf = (row) => v3Num(row && (row.reactions != null ? row.reactions
+        : row.total != null ? row.total
+        : row.count != null ? row.count
+        : row.views != null ? row.views
+        : v3Num(row && row.like) + v3Num(row && row.insight) + v3Num(row && row.surprise)));
+      box.innerHTML =
+        '<div class="info-list" style="margin-top:0">' +
+        '<div class="info-item"><div class="k">自動投稿の成功率</div><div class="v">' +
+          (rate == null ? '—' : Math.round(rate * 10) / 10 + '%') +
+          (success != null && total != null ? '<span class="small">成功 ' + success + ' / 全 ' + total + ' 枠</span>' : '') +
+        '</div></div>' +
+        '<div class="info-item"><div class="k">人気記事</div><div class="v">' + popular.length + '<span class="small">件を表示</span></div></div>' +
+        '<div class="info-item"><div class="k">反応のある情報源</div><div class="v">' + sources.length + '<span class="small">件</span></div></div>' +
+        '</div>' +
+        (popular.length
+          ? '<div style="font-weight:700;margin:18px 0 8px">人気記事</div><div class="table-wrap"><table class="data-table"><thead><tr><th>#</th><th>タイトル</th><th>情報源</th><th>反応・閲覧</th><th></th></tr></thead><tbody>' +
+            popular.slice(0, 10).map((row, i) =>
+              '<tr><td>' + (i + 1) + '</td><td class="td-title">' + esc(row.title || ('記事 ' + (row.id || row.article_id || ''))) + '</td>' +
+              '<td>' + esc(row.source_name || row.source || '') + '</td><td>' + countOf(row) + '</td>' +
+              '<td>' + ((row.id || row.article_id) ? '<a class="btn btn-ghost btn-sm" data-nav="/article/' + Number(row.id || row.article_id) + '">記事</a>' : '') + '</td></tr>').join('') +
+            '</tbody></table></div>'
+          : '<p class="small" style="color:var(--muted)">人気記事のデータはまだありません。</p>') +
+        (sources.length
+          ? '<div style="font-weight:700;margin:18px 0 8px">情報源ごとの反応</div><div class="table-wrap"><table class="data-table"><thead><tr><th>情報源</th><th>いいね</th><th>学び</th><th>驚き</th><th>コメント</th><th>合計</th></tr></thead><tbody>' +
+            sources.slice(0, 20).map((row) =>
+              '<tr><td>' + esc(row.name || row.source_name || row.source || '') + '</td>' +
+              '<td>' + v3Num(row.like) + '</td><td>' + v3Num(row.insight) + '</td><td>' + v3Num(row.surprise) + '</td>' +
+              '<td>' + v3Num(row.comments) + '</td><td>' + countOf(row) + '</td></tr>').join('') +
+            '</tbody></table></div>'
+          : '<p class="small" style="color:var(--muted)">情報源ごとの反応データはまだありません。</p>');
+      enhanceNav(box);
+    }).catch(() => {
+      const box = $('#v3-analytics-body');
+      if (box) box.innerHTML = '<p class="small" style="color:var(--muted)">分析データを取得できませんでした（v3 API の準備中か、通信エラーです）。</p>';
+    });
+  }
+  const commentsBox = $('#v3-admin-comments-body');
+  if (commentsBox) loadAdminComments();
+}
+async function loadAdminComments() {
+  const box = $('#v3-admin-comments-body');
+  if (!box) return;
+  try {
+    const res = await api.get('/api/admin/comments');
+    const comments = v3Arr(res && res.comments);
+    if (!document.body.contains(box)) return;
+    if (!comments.length) {
+      box.innerHTML = '<p class="small" style="color:var(--muted)">コメントはまだありません。</p>';
+      return;
+    }
+    box.innerHTML = '<div class="table-wrap"><table class="data-table"><thead><tr><th>投稿者</th><th>コメント</th><th>記事</th><th>日時</th><th>状態</th><th></th></tr></thead><tbody>' +
+      comments.map((c) => {
+        const hidden = !!(c.hidden || c.is_hidden || c.status === 'hidden');
+        const articleId = Number(c.article_id || c.articleId || 0);
+        return '<tr><td>' + esc(c.author || '') + '</td>' +
+          '<td style="max-width:360px;overflow-wrap:anywhere">' + esc(c.body) +
+            (v3Num(c.reports || c.report_count) ? '<div class="small" style="color:var(--danger)">通報 ' + v3Num(c.reports || c.report_count) + ' 件</div>' : '') + '</td>' +
+          '<td>' + (articleId ? '<a data-nav="/article/' + articleId + '">' + esc(c.article_title || ('記事 ' + articleId)) + '</a>' : esc(c.article_title || '')) + '</td>' +
+          '<td style="white-space:nowrap">' + esc(fmtDate(c.created_at, true)) + '</td>' +
+          '<td>' + (hidden ? '<span class="status-chip status-skipped"><span class="sdot"></span>非表示</span>' : '<span class="status-chip status-success"><span class="sdot"></span>公開中</span>') + '</td>' +
+          '<td><div class="row-actions">' +
+            (hidden ? '' : '<button type="button" class="btn btn-ghost btn-sm" data-v3-admin-hide="' + Number(c.id) + '">非表示</button>') +
+            '<button type="button" class="btn btn-danger btn-sm" data-v3-admin-delete="' + Number(c.id) + '">削除</button>' +
+          '</div></td></tr>';
+      }).join('') + '</tbody></table></div>';
+    enhanceNav(box);
+  } catch (_) {
+    if (document.body.contains(box)) box.innerHTML = '<p class="small" style="color:var(--muted)">コメント一覧を取得できませんでした（v3 API の準備中か、通信エラーです）。</p>';
+  }
+}
+
+/* ---------------- 3.0 のイベント委任 ----------------
+   global actions より先に登録し、処理したクリックは
+   stopImmediatePropagation で既存のナビゲーションへ渡さない。 */
+document.addEventListener('click', (e) => {
+  const queueEl = e.target.closest && e.target.closest('[data-queue]');
+  if (queueEl) {
+    e.preventDefault();
+    e.stopImmediatePropagation();
+    try {
+      const article = JSON.parse(queueEl.getAttribute('data-queue'));
+      const saved = toggleQueue(article);
+      document.querySelectorAll('[data-queue]').forEach((el) => {
+        try {
+          if (Number(JSON.parse(el.getAttribute('data-queue')).id) === Number(article.id)) {
+            el.classList.toggle('active', saved);
+            el.setAttribute('aria-pressed', String(saved));
+          }
+        } catch (_) {}
+      });
+      toast(saved ? v3t('あとで読むに追加しました', 'Added to your reading list') : v3t('あとで読むから外しました', 'Removed from your reading list'), 'success');
+      if (currentPath() === '/queue') render();
+    } catch (_) {}
+    return;
+  }
+  const removeEl = e.target.closest && e.target.closest('[data-v3-queue-remove]');
+  if (removeEl) {
+    e.preventDefault();
+    e.stopImmediatePropagation();
+    const id = Number(removeEl.getAttribute('data-v3-queue-remove'));
+    writeQueue(loadQueue().filter((item) => item.id !== id));
+    toast(v3t('あとで読むから削除しました', 'Removed from your reading list'), 'success');
+    render();
+    return;
+  }
+  const reportEl = e.target.closest && e.target.closest('[data-v3-report]');
+  if (reportEl) {
+    e.preventDefault();
+    e.stopImmediatePropagation();
+    const id = Number(reportEl.getAttribute('data-v3-report'));
+    const reason = window.prompt(v3t('通報理由を入力してください', 'Reason for reporting'), v3t('不適切な内容', 'Inappropriate content'));
+    if (reason == null) return;
+    api.post('/api/v3/comments/' + id + '/report', { reason: String(reason).slice(0, 200) })
+      .then(() => toast(v3t('通報を受け付けました', 'Report received'), 'success'))
+      .catch((err) => toast(err && err.status === 401
+        ? v3t('通報にはログインが必要です', 'Log in to report')
+        : (err && err.isNetwork ? t('toast.network') : t('toast.error')), 'error'));
+    return;
+  }
+  const shareCopyEl = e.target.closest && e.target.closest('[data-v3-share-copy]');
+  if (shareCopyEl) {
+    e.preventDefault();
+    e.stopImmediatePropagation();
+    const url = CANONICAL_ORIGIN + '/api/v3/share/' + Number(shareCopyEl.getAttribute('data-v3-share-copy')) + '.svg';
+    const done = (ok) => toast(ok ? t('share.copied') : t('share.copyFailed'), ok ? 'success' : 'error');
+    if (navigator.clipboard && window.isSecureContext) {
+      navigator.clipboard.writeText(url).then(() => done(true)).catch(() => done(false));
+    } else {
+      const ta = document.createElement('textarea');
+      ta.value = url;
+      ta.setAttribute('readonly', '');
+      ta.style.position = 'fixed';
+      ta.style.top = '-1000px';
+      ta.style.opacity = '0';
+      document.body.appendChild(ta);
+      ta.select();
+      let ok = false;
+      try { ok = document.execCommand('copy'); } catch (_) {}
+      ta.remove();
+      done(ok);
+    }
+    return;
+  }
+  const hideEl = e.target.closest && e.target.closest('[data-v3-admin-hide]');
+  if (hideEl) {
+    e.preventDefault();
+    e.stopImmediatePropagation();
+    const id = Number(hideEl.getAttribute('data-v3-admin-hide'));
+    confirmDialog({ title: 'コメントを非表示', message: 'このコメントを非表示にしますか？', confirmText: '非表示にする' }).then(async (ok) => {
+      if (!ok) return;
+      try {
+        await api.post('/api/admin/comments/' + id + '/hide', {});
+        toast('非表示にしました', 'success');
+        loadAdminComments();
+      } catch (_) { toast(t('toast.error'), 'error'); }
+    });
+    return;
+  }
+  const deleteEl = e.target.closest && e.target.closest('[data-v3-admin-delete]');
+  if (deleteEl) {
+    e.preventDefault();
+    e.stopImmediatePropagation();
+    const id = Number(deleteEl.getAttribute('data-v3-admin-delete'));
+    confirmDialog({ title: t('common.delete'), message: 'このコメントを完全に削除しますか？', confirmText: t('common.delete') }).then(async (ok) => {
+      if (!ok) return;
+      try {
+        await api.del('/api/admin/comments/' + id);
+        toast(t('toast.deleted'), 'success');
+        loadAdminComments();
+      } catch (_) { toast(t('toast.error'), 'error'); }
+    });
+  }
+});
+
+/* ---------------- キーボードショートカット ----------------
+   j/k: 記事カード移動 / b: ブックマーク / /: 検索欄 / ?: ヘルプ
+   入力欄フォーカス中と修飾キー併用時は無効。 */
+let v3KbIndex = -1;
+document.addEventListener('keydown', (e) => {
+  if (e.metaKey || e.ctrlKey || e.altKey) return;
+  const target = e.target;
+  if (target && (target.tagName === 'INPUT' || target.tagName === 'TEXTAREA' || target.tagName === 'SELECT' || target.isContentEditable)) return;
+  if (e.key === '/') {
+    e.preventDefault();
+    const pageInput = $('#search-input');
+    if (pageInput) { pageInput.focus(); pageInput.select(); return; }
+    const bar = $('#search-bar');
+    if (bar) bar.classList.add('open');
+    const headerInput = $('#header-search-input');
+    if (headerInput) setTimeout(() => headerInput.focus(), 60);
+    return;
+  }
+  if (e.key === '?') {
+    toast(v3t('ショートカット: j/k 記事移動、b ブックマーク、/ 検索', 'Shortcuts: j/k move, b bookmark, / search'), 'info');
+    return;
+  }
+  if (e.key !== 'j' && e.key !== 'k' && e.key !== 'b') return;
+  const cards = $$('#app .article-card, #app .feed-item').filter((el) => !el.closest('[hidden]'));
+  if (!cards.length) return;
+  const focused = document.querySelector('#app .v3-kb-focus');
+  let idx = focused ? cards.indexOf(focused) : v3KbIndex;
+  if (e.key === 'b') {
+    if (idx < 0 || idx >= cards.length) return;
+    const btn = cards[idx].querySelector('[data-bookmark]');
+    if (btn) { e.preventDefault(); btn.click(); }
+    return;
+  }
+  e.preventDefault();
+  idx = e.key === 'j'
+    ? Math.min(cards.length - 1, idx + 1)
+    : Math.max(0, (idx < 0 ? 0 : idx - 1));
+  v3KbIndex = idx;
+  cards.forEach((el, i) => el.classList.toggle('v3-kb-focus', i === idx));
+  const el = cards[idx];
+  if (el.focus) el.focus({ preventScroll: true });
+  el.scrollIntoView({ block: 'center', behavior: 'smooth' });
+});
+
 /* ---------------- global actions ---------------- */
 function closeMenus() {
   const dd = $('#cat-dropdown');
@@ -8292,7 +9314,6 @@ window.addEventListener('orientationchange', () => setTimeout(detectDevice, 200)
 
 /* ---------------- init ---------------- */
 document.documentElement.lang = state.lang;
-applyArticleTextSize(loadArticleTextSize(), false);
 initTheme();
 renderHeader();
 renderFooter();
