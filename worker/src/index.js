@@ -33,6 +33,7 @@ import {
   loginReader,
   logoutReader,
   meReader,
+  resetReaderPassword,
 } from './reader-auth.js';
 import {
   awardArticlePoints,
@@ -1223,6 +1224,9 @@ async function handleAdmin(request, env, url, path, method) {
     if (v3) return v3;
     return json({ error: 'not_found' }, 404);
   }
+
+  // ---- reader password reset (admin only; auth+CSRF above) ----
+  if (method === 'POST' && path === '/api/admin/readers/reset-password') return resetReaderPassword(env, request);
 
   // ---- stats / dashboard ----
   if (method === 'GET' && path === '/api/admin/stats') return adminStats(env);

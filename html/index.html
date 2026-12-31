@@ -7559,6 +7559,13 @@ async function renderAdminDashboard(app, user) {
     '<div class="panel" id="codes-panel"><div class="panel-head"><h2>当選コード（1週間広告なし）</h2></div>' +
       '<div class="panel-actions"><button class="btn btn-ghost btn-sm" id="codes-gen-btn">コードを3個発行</button></div>' +
       '<div id="codes-list" class="small"></div></div>',
+    '<div class="panel" id="reader-reset-panel"><div class="panel-head"><h2>読者パスワードリセット</h2></div>' +
+      '<p class="small" style="color:var(--muted)">読者アカウントのパスワードを再設定します。実行するとその読者の既存ログインはすべて切れます。</p>' +
+      '<div style="display:flex;flex-direction:column;gap:10px">' +
+      '<input id="rr-email" type="email" placeholder="読者のメールアドレス" autocomplete="off" style="padding:10px 14px;border:1px solid var(--border);background:var(--bg);color:var(--text)">' +
+      '<input id="rr-password" type="password" placeholder="新しいパスワード（8文字以上）" autocomplete="new-password" style="padding:10px 14px;border:1px solid var(--border);background:var(--bg);color:var(--text)">' +
+      '<div class="panel-actions"><button class="btn btn-primary btn-sm" id="rr-btn">パスワードをリセット</button></div>' +
+      '<div id="rr-result" class="small"></div></div></div>',
     '<div class="panel" id="backup-panel"><div class="panel-head"><h2>バックアップ</h2></div>' +
       '<p class="small" style="color:var(--muted)">記事・カテゴリ・サイト設定をJSONで書き出します。secret・読者認証情報・Push購読・ポイント残高は含まれません。</p>' +
       '<div class="panel-actions"><button class="btn btn-ghost btn-sm" id="backup-btn">バックアップJSONをダウンロード</button></div></div>',
@@ -7648,6 +7655,26 @@ async function renderAdminDashboard(app, user) {
       toast('コードを発行しました', 'success');
     } catch (_) { toast(t('toast.error'), 'error'); }
     finally { codesBtn.disabled = false; }
+  };
+  const rrBtn = $('#rr-btn');
+  if (rrBtn) rrBtn.onclick = async () => {
+    const email = ($('#rr-email').value || '').trim();
+    const password = $('#rr-password').value || '';
+    const out = $('#rr-result');
+    if (!email) { out.textContent = 'メールアドレスを入力してください'; return; }
+    if (password.length < 8) { out.textContent = '新しいパスワードは8文字以上にしてください'; return; }
+    const ok = await confirmDialog({ title: '読者パスワードリセット', message: email + ' のパスワードを再設定し、既存ログインをすべて切ります。よろしいですか？', confirmText: 'リセットする', danger: true });
+    if (!ok) return;
+    rrBtn.disabled = true;
+    try {
+      await api.post('/api/admin/readers/reset-password', { email, password });
+      $('#rr-password').value = '';
+      out.textContent = 'リセットしました: ' + email;
+      toast('パスワードをリセットしました', 'success');
+    } catch (err) {
+      out.textContent = err && err.status === 404 ? 'そのメールアドレスの読者がいません' : 'リセットに失敗しました';
+      toast(t('toast.error'), 'error');
+    } finally { rrBtn.disabled = false; }
   };
   const bcBtn = $('#bc-send-btn');
   if (bcBtn) bcBtn.onclick = async () => {

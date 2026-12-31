@@ -119,3 +119,27 @@ export async function meReader(env, request) {
   const reader = await getSessionReader(env, request);
   return json({ user: reader });
 }
+
+// Admin-only: reset a reader's password (called from handleAdmin,
+// which enforces admin session + CSRF before routing here).
+// Plaintext is never logged; sessions are revoked so the old
+// password / existing logins cannot be reused.
+export async function resetReaderPassword(env, request) {
+  const body = await readBodyJson(request);
+  const email = String(body?.email || '').trim().toLowerCase();
+  const password = String(body?.password || '');
+  if (!EMAIL_RE.test(email)) return json({ error: 'invalid_email' }, 400);
+  if (password.length < 8) return json({ error: 'password_too_short' }, 400);
+  const row = await env.DB.prepare(
+    'SELECT id, email FROM readers WHERE email = ?'
+  ).bind(email).first();
+  if (!row) return json({ error: 'reader_not_found' }, 404);
+  const passwordHash = await hashPassword(password);
+  await env.DB.prepare(
+    'UPDATE readers SET password_hash = ? WHERE id = ?'
+  ).bind(passwordHash, row.id).run();
+  await env.DB.prepare(
+    'DELETE FROM reader_sessions WHERE reader_id = ?'
+  ).bind(row.id).run();
+  return json({ ok: true, email: row.email });
+}

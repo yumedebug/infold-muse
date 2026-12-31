@@ -16,7 +16,7 @@ test('read/unread: storage, cap, toggle, export/import compat', () => {
   assert.match(html, /older exports without it still import/);
 });
 test('pwa offline: cache version, article cap, never-cache, push kept', () => {
-  assert.match(sw, /infold-shell-v13/);
+  assert.match(sw, /infold-shell-v14/);
   assert.match(sw, /ARTICLE_CACHE_LIMIT = 30/);
   assert.match(sw, /isNeverCache/);
   assert.match(sw, /offlinePage/);
