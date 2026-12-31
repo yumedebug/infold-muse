@@ -3499,6 +3499,36 @@ html.has-custom-cursor select { cursor: auto !important; }
   border-radius: 3px; padding: 0 5px; background: var(--bg-soft); color: var(--text);
 }
 @media print { .v3-box, .v3-readbar, .queue-btn { display: none !important; } }
+
+/* =====================================================
+   7.0 トップUI統一（2027-01-01）
+   - 方眼グリッドはbody背景に一本化。カテゴリセクションの
+     不透明背景がグリッドを覆って上下で割れていたのを解消
+   - 既読は全体opacityではなくタイトル色だけ少し落とす
+   - 横はみ出し防止（clipはstickyヘッダーを壊さない）
+   ===================================================== */
+.category-block, .category-block.alt { background: transparent; }
+.about-infolf {
+  background-color: #0B0C0E;
+  background-image:
+    linear-gradient(rgba(245, 245, 245, .04) 1px, transparent 1px),
+    linear-gradient(90deg, rgba(245, 245, 245, .04) 1px, transparent 1px);
+  background-size: 96px 96px;
+  background-position: -1px -1px;
+}
+.article-card.is-read, .feed-item.is-read { opacity: 1; }
+.article-card.is-read .card-title, .feed-item.is-read h3 {
+  color: color-mix(in srgb, var(--text) 72%, transparent);
+}
+.article-card.is-read:hover .card-title, .feed-item.is-read:hover h3 { color: var(--primary); }
+.article-card.is-read .thumb img, .feed-item.is-read .thumb img { opacity: .88; }
+@supports (overflow: clip) {
+  html, body { overflow-x: clip; }
+}
+.container { width: 100%; }
+.category-head > div, .section-head > div { min-width: 0; }
+.category-head .view-all, .section-head .view-all { flex: none; }
+img, video { max-width: 100%; }
 </style>
 </head>
 <body>
