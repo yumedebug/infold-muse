@@ -3563,6 +3563,8 @@ img, video { max-width: 100%; }
      出て「すべて」が切れて見えていた
    - モバイルでは負マージンをやめ、コンテナのガター内に
      収めたまま横スクロールさせる。左端は常に見える
+   - ≤640pxの padding-bottom:10px が枠内に残りタブ列の下に
+     空き帯が出ていたので、paddingは全方向0にする
    - .container の width:100% はモバイルでは auto に戻し、
      margin auto の中央寄せと競合させない
    ===================================================== */
@@ -3571,7 +3573,7 @@ img, video { max-width: 100%; }
   main, .home, .section, .category-block { min-width: 0; max-width: 100%; }
   .filter-pills, .chip-row {
     margin-left: 0; margin-right: 0;
-    padding-left: 0; padding-right: 0;
+    padding: 0;
     max-width: 100%; overflow-x: auto;
     scroll-padding-left: 0;
   }
