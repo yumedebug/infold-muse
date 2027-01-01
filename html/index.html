@@ -3556,6 +3556,28 @@ img, video { max-width: 100%; }
 @media (max-width: 1080px) {
   .main-nav { display: none; }
 }
+/* =====================================================
+   7.2 モバイル左端切れ修正（2027-01-01）
+   - ≤640pxの edge-to-edge 用負マージン（margin: 0 -gutter）と
+     後段ブロックの上書きが競合し、タブ列の左端が画面外に
+     出て「すべて」が切れて見えていた
+   - モバイルでは負マージンをやめ、コンテナのガター内に
+     収めたまま横スクロールさせる。左端は常に見える
+   - .container の width:100% はモバイルでは auto に戻し、
+     margin auto の中央寄せと競合させない
+   ===================================================== */
+@media (max-width: 768px) {
+  .container { width: auto; max-width: 100%; }
+  main, .home, .section, .category-block { min-width: 0; max-width: 100%; }
+  .filter-pills, .chip-row {
+    margin-left: 0; margin-right: 0;
+    padding-left: 0; padding-right: 0;
+    max-width: 100%; overflow-x: auto;
+    scroll-padding-left: 0;
+  }
+  .section-head, .category-head { max-width: 100%; }
+  .section-head .view-all, .category-head .view-all { margin-left: 0; }
+}
 </style>
 </head>
 <body>
