@@ -656,3 +656,16 @@ dbTest('comments: parallel posts cannot exceed 5 per 10 minutes', async () => {
   const count = sqlite.prepare('SELECT COUNT(*) AS c FROM comments').get().c;
   assert.equal(count, 5);
 });
+
+test('comments box sits right after the article body, before support/related', () => {
+  const html = readFileSync(new URL('../html/index.html', import.meta.url), 'utf8');
+  const inject = html.slice(html.indexOf('function injectArticleV3'), html.indexOf('async function loadReactions'));
+  // comments are a separate section inserted after .article-body, not part of
+  // the trailing extra block (reactions/compare/share stay at the page end)
+  assert.match(inject, /commentsBox\.id = 'v3-comments-box'/);
+  assert.match(inject, /insertBefore\(commentsBox, articleBody\.nextSibling\)/);
+  assert.match(inject, /loadComments\(commentsBox, a\.id\)/);
+  const extraHtml = inject.slice(inject.indexOf('extra.innerHTML'), inject.indexOf('page.appendChild(extra)'));
+  assert.doesNotMatch(extraHtml, /v3-comments-box/);
+  assert.match(extraHtml, /v3-reactions-box/);
+});

@@ -9047,17 +9047,25 @@ function injectArticleV3(app, a) {
     '<a class="btn btn-primary btn-sm" href="/api/v3/share/' + Number(a.id) + '.svg" download="infold-share-' + Number(a.id) + '.svg">' + icon('download', 14) + esc(v3t('カードをダウンロード', 'Download card')) + '</a>' +
     '<button type="button" class="btn btn-ghost btn-sm" data-v3-share-copy="' + Number(a.id) + '">' + icon('copy', 14) + esc(v3t('カードのリンクをコピー', 'Copy card link')) + '</button>' +
     '<a class="btn btn-ghost btn-sm" href="/api/v3/share/' + Number(a.id) + '.svg" target="_blank" rel="noopener noreferrer">' + icon('external-link', 14) + esc(v3t('新しいタブで開く', 'Open in new tab')) + '</a>' +
-    '</div></section>' +
-    '<section class="v3-box" id="v3-comments-box"><h2>' + icon('message-circle', 17) + ' ' + esc(v3t('コメント', 'Comments')) + '</h2>' +
-    '<div id="v3-comments"><div class="skeleton sk-line w90"></div><div class="skeleton sk-line w60"></div></div>' +
-    '<div id="v3-comment-form-area"></div></section>';
+    '</div></section>';
   page.appendChild(extra);
+  // コメントは記事本文を読み終えたすぐ下に置く（支援・POINT・前後記事・
+  // 関連記事・リアクション等より前）。リアクション等の位置は従来どおり末尾。
+  const commentsBox = document.createElement('section');
+  commentsBox.className = 'v3-box';
+  commentsBox.id = 'v3-comments-box';
+  commentsBox.innerHTML = '<h2>' + icon('message-circle', 17) + ' ' + esc(v3t('コメント', 'Comments')) + '</h2>' +
+    '<div id="v3-comments"><div class="skeleton sk-line w90"></div><div class="skeleton sk-line w60"></div></div>' +
+    '<div id="v3-comment-form-area"></div>';
+  const articleBody = $('.article-body', app);
+  if (articleBody && articleBody.parentNode) articleBody.parentNode.insertBefore(commentsBox, articleBody.nextSibling);
+  else page.appendChild(commentsBox);
   const shareImg = $('#v3-share-img', extra);
   if (shareImg) shareImg.onerror = () => { shareImg.remove(); };
   enhanceNav(extra);
   loadReactions(extra, a.id);
   loadCompare(extra, a);
-  loadComments(extra, a.id);
+  loadComments(commentsBox, a.id);
 }
 
 async function loadReactions(root, articleId) {
