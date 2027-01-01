@@ -7623,6 +7623,7 @@ async function renderAdminDashboard(app, user) {
     const slots = (r.automation && r.automation.recent || []).map((x) => x.date + ' ' + x.status).join(' / ') || 'なし';
     box.innerHTML = '<div class="info-list">' +
       line('CSP違反（24h / 累計）', r.csp && r.csp.ok ? r.csp.recent_24h + ' / ' + r.csp.total : '取得失敗') +
+      line('CSP最終受信', r.csp && r.csp.ok ? (r.csp.last_received_at ? fmtTime(r.csp.last_received_at) : '受信なし') : '取得失敗') +
       line('訂正履歴', r.corrections && r.corrections.ok ? r.corrections.total + '件' : '取得失敗') +
       line('フォロー設定済み購読者', r.follows && r.follows.ok ? r.follows.subscribers + '人' : '取得失敗') +
       (r.automation && r.automation.ok && slotHtml ? slotHtml : line('直近の自動投稿枠', r.automation && r.automation.ok ? slots : '取得失敗')) +

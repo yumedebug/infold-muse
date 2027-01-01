@@ -13,7 +13,7 @@
    この CACHE_NAME のバージョン番号を上げて古いキャッシュを無効化する。
    ============================================================ */
 
-const CACHE_NAME = 'infold-shell-v17';
+const CACHE_NAME = 'infold-shell-v18';
 const ARTICLE_CACHE = 'infold-articles-v2';
 const ARTICLE_CACHE_LIMIT = 30; // distinct articles (page + API share one slot)
 const LIST_CACHE_LIMIT = 10; // /api/articles list variants
@@ -50,6 +50,22 @@ function isNeverCache(url) {
     url.pathname.startsWith('/api/reader/') || url.pathname.startsWith('/api/billing/') ||
     url.pathname.startsWith('/api/points/') || url.pathname === '/account' ||
     url.pathname === '/points';
+}
+/* Cache keys() order is insertion order, and put() on an existing key
+   does not reliably move it to the end. Delete first so a re-read
+   article becomes the newest entry and trimArticleCache evicts it last. */
+async function putAndTouch(cache, req, res) {
+  await cache.delete(req).catch(() => {});
+  await cache.put(req, res);
+}
+/* Offline hit: re-store the cached copy so reading it again also
+   refreshes its eviction priority. Best effort; never blocks serving. */
+async function touchCached(cacheName, req, cached) {
+  try {
+    const cache = await caches.open(cacheName);
+    await putAndTouch(cache, req, cached.clone());
+    if (cacheName === ARTICLE_CACHE) await trimArticleCache(cache);
+  } catch (_) { /* priority refresh is optional */ }
 }
 async function trimArticleCache(cache) {
   const keys = await cache.keys();
@@ -99,14 +115,18 @@ self.addEventListener('fetch', (event) => {
         if (res && res.ok) {
           const copy = res.clone();
           caches.open(ARTICLE_CACHE).then(async (cache) => {
-            await cache.put(req, copy);
+            await putAndTouch(cache, req, copy);
             await trimArticleCache(cache);
           }).catch(() => {});
         }
         return res;
-      }).catch(async () => (await caches.match(req)) || new Response(
-        JSON.stringify({ ok: false, error: 'offline' }),
-        { status: 503, headers: { 'Content-Type': 'application/json' } }))
+      }).catch(async () => {
+        const cached = await caches.match(req);
+        if (cached) { touchCached(ARTICLE_CACHE, req, cached); return cached; }
+        return new Response(
+          JSON.stringify({ ok: false, error: 'offline' }),
+          { status: 503, headers: { 'Content-Type': 'application/json' } });
+      })
     );
     return;
   }
@@ -118,12 +138,19 @@ self.addEventListener('fetch', (event) => {
           const copy = res.clone();
           const cacheName = url.pathname.startsWith('/article/') ? ARTICLE_CACHE : CACHE_NAME;
           caches.open(cacheName).then(async (cache) => {
-            await cache.put(req, copy);
+            await putAndTouch(cache, req, copy);
             if (cacheName === ARTICLE_CACHE) await trimArticleCache(cache);
           }).catch(() => {});
         }
         return res;
-      }).catch(async () => (await caches.match(req)) || (url.pathname === '/' ? caches.match('/') : null) || offlinePage())
+      }).catch(async () => {
+        const cached = await caches.match(req);
+        if (cached) {
+          if (url.pathname.startsWith('/article/')) touchCached(ARTICLE_CACHE, req, cached);
+          return cached;
+        }
+        return (url.pathname === '/' ? caches.match('/') : null) || offlinePage();
+      })
     );
     return;
   }

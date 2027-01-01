@@ -486,7 +486,7 @@ async function cspReportResponse(request, env) {
 
 /** Admin-only aggregation of stored CSP reports: counts by directive and
  *  blocked host, plus recent samples (host/path only, query stripped). */
-async function adminCspReports(env) {
+export async function adminCspReports(env) {
   let rows = [];
   try {
     const res = await env.DB.prepare(
@@ -523,6 +523,7 @@ async function adminCspReports(env) {
   return json({
     ok: true,
     report_rows: rows.length,
+    last_received_at: rows.length ? rows[0].created_at : null,
     violations,
     by_directive: sortDesc(byDirective),
     by_blocked_host: sortDesc(byHost),
@@ -533,7 +534,7 @@ async function adminCspReports(env) {
 
 /** Admin self-check: read-only aggregates, no personal identifiers.
  *  Each item fails independently so one missing table hides nothing else. */
-async function adminSelfCheck(env) {
+export async function adminSelfCheck(env) {
   const item = async (fn) => {
     try { return { ok: true, ...(await fn()) }; }
     catch (err) { return { ok: false, error: String((err && err.message) || err).slice(0, 200) }; }
@@ -546,6 +547,12 @@ async function adminSelfCheck(env) {
     item(async () => ({
       recent_24h: await count("SELECT COUNT(*) AS c FROM csp_reports WHERE datetime(created_at) >= datetime('now','-1 day')"),
       total: await count('SELECT COUNT(*) AS c FROM csp_reports'),
+      last_received_at: await (async () => {
+        const r = await env.DB.prepare(
+          "SELECT strftime('%Y-%m-%dT%H:%M:%fZ', MAX(datetime(created_at))) AS last_at FROM csp_reports"
+        ).first();
+        return r ? r.last_at : null;
+      })(),
       mode: 'report-only',
     })),
     item(async () => ({ total: await count('SELECT COUNT(*) AS c FROM article_corrections') })),
