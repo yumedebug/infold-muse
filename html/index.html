@@ -9111,7 +9111,7 @@ async function loadCompare(root, a) {
     if (!related.length || !document.body.contains(root)) return;
     const groups = new Map();
     const selfSource = (res && res.article && res.article.source_name) || a.source_name || 'INFOLD';
-    groups.set(selfSource, [{ id: a.id, title: a.title, source_name: selfSource, published_at: a.published_at || a.created_at, self: true }]);
+    groups.set(selfSource, [{ id: a.id, title: a.title, source_name: selfSource, published_at: a.published_at || a.created_at, thumbnail: a.thumbnail, category: a.category, self: true }]);
     for (const r of related) {
       const src = r.source_name || v3t('出典不明', 'Unknown source');
       if (!groups.has(src)) groups.set(src, []);
@@ -9123,7 +9123,9 @@ async function loadCompare(root, a) {
     box.innerHTML = [...groups.entries()].map(([src, items]) =>
       '<div class="v3-compare-group"><h3>' + esc(src) + '</h3><div class="smart-feed">' +
       items.map((r) => r.self
-        ? '<div class="feed-item" aria-current="true"><div class="feed-body"><h3>' + esc(r.title) + '</h3>' +
+        ? '<div class="feed-item" aria-current="true"><div class="thumb">' +
+          (thumbSrc(r.thumbnail) ? '<img loading="lazy" decoding="async" width="640" height="360" src="' + esc(thumbSrc(r.thumbnail)) + '" alt="" data-img-cat="' + esc(r.category || 'other') + '" onerror="__infoldImgFail(this)">' : '') +
+          '</div><div class="feed-body"><h3>' + esc(r.title) + '</h3>' +
           '<div class="feed-meta"><span class="badge badge-primary">' + esc(v3t('この記事', 'This article')) + '</span>' +
           '<time>' + esc(fmtDate(r.published_at)) + '</time></div></div></div>'
         : articleRow(r)).join('') +

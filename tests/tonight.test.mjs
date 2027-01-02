@@ -16,7 +16,7 @@ test('read/unread: storage, cap, toggle, export/import compat', () => {
   assert.match(html, /older exports without it still import/);
 });
 test('pwa offline: cache version, article cap, never-cache, push kept', () => {
-  assert.match(sw, /infold-shell-v19/);
+  assert.match(sw, /infold-shell-v20/);
   assert.match(sw, /ARTICLE_CACHE_LIMIT = 30/);
   assert.match(sw, /isNeverCache/);
   assert.match(sw, /offlinePage/);
@@ -40,4 +40,11 @@ test('rss health summary: latest + consecutive failure warning', () => {
   assert.equal(b.ok, true);
   assert.equal(b.consecutive_failures, 0);
   assert.equal(b.warning, false);
+});
+
+test('compare: self card has thumbnail column like other rows', () => {
+  // .feed-item is a 2-column grid (thumb + body); without a .thumb child the
+  // body lands in the narrow thumb column and the title is clipped.
+  assert.match(html, /aria-current="true"><div class="thumb">/);
+  assert.match(html, /thumbnail: a\.thumbnail, category: a\.category, self: true/);
 });
