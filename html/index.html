@@ -7602,6 +7602,17 @@ async function renderAdminDashboard(app, user) {
     box.innerHTML = '<div class="info-list">' +
       line('CSP違反（24h / 累計）', r.csp && r.csp.ok ? r.csp.recent_24h + ' / ' + r.csp.total : '取得失敗') +
       line('CSP最終受信', r.csp && r.csp.ok ? (r.csp.last_received_at ? fmtTime(r.csp.last_received_at) : '受信なし') : '取得失敗') +
+      line('CSP directive別', r.csp && r.csp.ok
+        ? (Object.entries(r.csp.by_directive || {}).map(([k, v]) => k + ' ' + v + '件').join(' / ') || '違反なし')
+        : '取得失敗') +
+      (r.csp && r.csp.ok
+        ? (r.csp.recent_samples || []).map((x) => line('CSP直近サンプル',
+            x.directive + ' ' + (x.blocked || '') + (x.created_at ? '（' + fmtTime(x.created_at) + '）' : ''))).join('')
+        : '') +
+      line('migration 0007', r.migrations && r.migrations.ok && r.migrations['0007']
+        ? (r.migrations['0007'].applied ? '適用済み' : '未適用') : '取得失敗') +
+      line('migration 0008', r.migrations && r.migrations.ok && r.migrations['0008']
+        ? (r.migrations['0008'].applied ? '適用済み' : '未適用') : '取得失敗') +
       line('訂正履歴', r.corrections && r.corrections.ok ? r.corrections.total + '件' : '取得失敗') +
       line('フォロー設定済み購読者', r.follows && r.follows.ok ? r.follows.subscribers + '人' : '取得失敗') +
       (r.automation && r.automation.ok && slotHtml ? slotHtml : line('直近の自動投稿枠', r.automation && r.automation.ok ? slots : '取得失敗')) +

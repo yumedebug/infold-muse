@@ -484,21 +484,15 @@ async function cspReportResponse(request, env) {
   return new Response(null, { status: 204, headers: { 'Cache-Control': 'no-store' } });
 }
 
-/** Admin-only aggregation of stored CSP reports: counts by directive and
- *  blocked host, plus recent samples (host/path only, query stripped). */
-export async function adminCspReports(env) {
-  let rows = [];
-  try {
-    const res = await env.DB.prepare(
-      'SELECT body, created_at FROM csp_reports ORDER BY id DESC LIMIT 500'
-    ).all();
-    rows = res.results || [];
-  } catch { /* table not created yet: zero reports */ }
+/** Aggregate stored CSP report rows: counts by directive / blocked host
+ *  (both sorted by count desc) plus recent samples (host/path only,
+ *  query stripped). Zero rows yield empty aggregates, never an error. */
+export function aggregateCspRows(rows) {
   const byDirective = {};
   const byHost = {};
   const recent = [];
   let violations = 0;
-  for (const row of rows) {
+  for (const row of rows || []) {
     let parsed;
     try { parsed = JSON.parse(row.body); } catch { continue; }
     const items = Array.isArray(parsed) ? parsed : [parsed];
@@ -519,16 +513,90 @@ export async function adminCspReports(env) {
       if (recent.length < 20) recent.push({ directive, blocked: sample, created_at: row.created_at });
     }
   }
-  const sortDesc = (obj) => Object.fromEntries(Object.entries(obj).sort((a, b) => b[1] - a[1]));
-  return json({
-    ok: true,
-    report_rows: rows.length,
-    last_received_at: rows.length ? rows[0].created_at : null,
+  const sortDesc = (obj) => Object.fromEntries(
+    Object.entries(obj).sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]))
+  );
+  return {
     violations,
     by_directive: sortDesc(byDirective),
     by_blocked_host: sortDesc(byHost),
     recent,
+  };
+}
+
+async function loadCspRows(env) {
+  try {
+    const res = await env.DB.prepare(
+      'SELECT body, created_at FROM csp_reports ORDER BY id DESC LIMIT 500'
+    ).all();
+    return res.results || [];
+  } catch { return []; /* table not created yet: zero reports */ }
+}
+
+/** Admin-only aggregation of stored CSP reports. */
+export async function adminCspReports(env) {
+  const rows = await loadCspRows(env);
+  return json({
+    ok: true,
+    report_rows: rows.length,
+    last_received_at: rows.length ? rows[0].created_at : null,
+    ...aggregateCspRows(rows),
   });
+}
+
+/** Key tables/columns each migration creates. Presence is checked
+ *  read-only; note some tables are also auto-created at runtime
+ *  (rss_source_health, v3 tables), so "applied" means the schema is
+ *  present, which is what the running code depends on. */
+export const MIGRATION_CHECKS = {
+  '0007': {
+    tables: { rss_source_health: ['source_name', 'ok', 'item_count', 'duration_ms', 'error', 'checked_at'] },
+    indexes: ['idx_rss_source_health_checked'],
+  },
+  '0008': {
+    tables: {
+      comments: ['article_id', 'reader_id', 'body', 'status', 'created_at'],
+      comment_reports: ['comment_id', 'reader_id', 'reason', 'created_at'],
+      reactions: ['article_id', 'kind', 'reader_id', 'anon_key', 'created_at'],
+    },
+    indexes: ['idx_comments_article_status', 'idx_comment_reports_comment', 'idx_reactions_article_kind'],
+  },
+};
+
+/** Migration presence per key. Never throws: any missing table,
+ *  column, index or DB error reports that migration as not applied. */
+export async function migrationStatus(env) {
+  const out = {};
+  for (const [key, spec] of Object.entries(MIGRATION_CHECKS)) {
+    const checks = {};
+    try {
+      for (const [table, columns] of Object.entries(spec.tables)) {
+        const t = await env.DB.prepare(
+          "SELECT name FROM sqlite_master WHERE type = 'table' AND name = ?"
+        ).bind(table).first();
+        checks[`table:${table}`] = Boolean(t);
+        let present = new Set();
+        if (t) {
+          const res = await env.DB.prepare(
+            'SELECT name FROM pragma_table_info(?)'
+          ).bind(table).all();
+          present = new Set((res.results || []).map((r) => r.name));
+        }
+        for (const col of columns) checks[`column:${table}.${col}`] = present.has(col);
+      }
+      for (const index of spec.indexes) {
+        const r = await env.DB.prepare(
+          "SELECT name FROM sqlite_master WHERE type = 'index' AND name = ?"
+        ).bind(index).first();
+        checks[`index:${index}`] = Boolean(r);
+      }
+    } catch { /* fall through: unchecked keys stay absent -> not applied */ }
+    out[key] = {
+      applied: Object.keys(checks).length > 0 && Object.values(checks).every(Boolean),
+      checks,
+    };
+  }
+  return out;
 }
 
 
@@ -543,18 +611,27 @@ export async function adminSelfCheck(env) {
     const r = await env.DB.prepare(sql).first();
     return r ? Number(r.c || 0) : 0;
   };
+  // Migration presence first: the rss_health item auto-creates its
+  // table, which would mask a not-yet-applied 0007 if checked after.
+  const migrations = await item(async () => migrationStatus(env));
   const [csp, corrections, follows, slots, candidates, rssHealth] = await Promise.all([
-    item(async () => ({
-      recent_24h: await count("SELECT COUNT(*) AS c FROM csp_reports WHERE datetime(created_at) >= datetime('now','-1 day')"),
-      total: await count('SELECT COUNT(*) AS c FROM csp_reports'),
-      last_received_at: await (async () => {
-        const r = await env.DB.prepare(
-          "SELECT strftime('%Y-%m-%dT%H:%M:%fZ', MAX(datetime(created_at))) AS last_at FROM csp_reports"
-        ).first();
-        return r ? r.last_at : null;
-      })(),
-      mode: 'report-only',
-    })),
+    item(async () => {
+      const agg = aggregateCspRows(await loadCspRows(env));
+      return {
+        recent_24h: await count("SELECT COUNT(*) AS c FROM csp_reports WHERE datetime(created_at) >= datetime('now','-1 day')"),
+        total: await count('SELECT COUNT(*) AS c FROM csp_reports'),
+        last_received_at: await (async () => {
+          const r = await env.DB.prepare(
+            "SELECT strftime('%Y-%m-%dT%H:%M:%fZ', MAX(datetime(created_at))) AS last_at FROM csp_reports"
+          ).first();
+          return r ? r.last_at : null;
+        })(),
+        mode: 'report-only',
+        violations: agg.violations,
+        by_directive: agg.by_directive,
+        recent_samples: agg.recent.slice(0, 5),
+      };
+    }),
     item(async () => ({ total: await count('SELECT COUNT(*) AS c FROM article_corrections') })),
     item(async () => ({
       subscribers: await count("SELECT COUNT(*) AS c FROM push_follows WHERE keywords != '[]' OR categories != '[]'"),
@@ -617,7 +694,7 @@ export async function adminSelfCheck(env) {
       return { sources: summarizeRssHealth(res.results || []) };
     }),
   ]);
-  return json({ ok: true, checked_at: new Date().toISOString(), csp, corrections, follows, automation: slots, candidates, rss_health: rssHealth });
+  return json({ ok: true, checked_at: new Date().toISOString(), csp, corrections, follows, automation: slots, candidates, rss_health: rssHealth, migrations });
 }
 
 /** Latest candidate-pool sync time. Rows mix ISO strings
