@@ -99,6 +99,9 @@
     "MAINTENANCE_MODE": "false",
     // Turnstile site key (public) for the comment form only.
     // The secret key is stored as the TURNSTILE_SECRET_KEY secret.
+    // Resend sender for reader password reset. API key is the RESEND_API_KEY secret.
+    // Empty = reset mail disabled (requests still get a uniform response).
+    "RESEND_FROM": "",
     "TURNSTILE_SITE_KEY": "0x4AAAAAAHLTSphHaB0D8QgP"
   },
 

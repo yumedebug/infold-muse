@@ -34,6 +34,8 @@ import {
   logoutReader,
   meReader,
   resetReaderPassword,
+  requestPasswordReset,
+  confirmPasswordReset,
 } from './reader-auth.js';
 import {
   awardArticlePoints,
@@ -1122,6 +1124,7 @@ async function handleFetch(request, env, ctx) {
       // ---- reader auth & points (points feature) ----
       if (
         path === '/api/auth/register' || path === '/api/auth/login' || path === '/api/auth/logout' ||
+        path === '/api/auth/password-reset/request' || path === '/api/auth/password-reset/confirm' ||
         path === '/api/auth/me' || path === '/api/points' || path === '/api/points/history' ||
         path === '/api/points/ad-free' || path === '/api/points/redeem' || path === '/api/billing/checkout' ||
         /^\/api\/articles\/\d+\/complete$/.test(path)
@@ -1481,6 +1484,8 @@ async function handleReader(request, env, url, path, method) {
   if (method === 'POST' && path === '/api/auth/register') return registerReader(env, request);
   if (method === 'POST' && path === '/api/auth/login') return loginReader(env, request);
   if (method === 'POST' && path === '/api/auth/logout') return logoutReader(env, request);
+  if (method === 'POST' && path === '/api/auth/password-reset/request') return requestPasswordReset(env, request);
+  if (method === 'POST' && path === '/api/auth/password-reset/confirm') return confirmPasswordReset(env, request);
   if (method === 'GET' && path === '/api/auth/me') return meReader(env, request);
 
   // ---- points (reader login required) ----

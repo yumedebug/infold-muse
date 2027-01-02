@@ -4090,6 +4090,16 @@ const I18N = {
     'account.alreadyLoggedIn': 'すでにログインしています。',
     'account.emailTaken': 'このメールアドレスは既に登録されています',
     'account.passwordShort': 'パスワードは8文字以上にしてください',
+    'account.forgot': 'パスワードを忘れた',
+    'account.forgotDesc': '登録メールアドレスに再設定リンクを送ります。',
+    'account.forgotSend': '再設定メールを送る',
+    'account.forgotSent': '登録がある場合は再設定メールを送りました。受信箱を確認してください',
+    'account.resetTitle': 'パスワード再設定',
+    'account.newPassword': '新しいパスワード',
+    'account.resetSubmit': 'パスワードを変更する',
+    'account.resetDone': 'パスワードを変更しました。ログインしてください',
+    'account.resetInvalid': 'リンクが無効か期限切れです。もう一度リクエストしてください',
+    'account.backToLogin': 'ログインに戻る',
     'account.profile': 'プロフィール',
     'account.loginState': 'ログイン状態',
     'account.signedIn': 'ログイン中',
@@ -4511,6 +4521,16 @@ const I18N = {
     'account.alreadyLoggedIn': 'You are already signed in.',
     'account.emailTaken': 'This email is already registered',
     'account.passwordShort': 'Password must be at least 8 characters',
+    'account.forgot': 'Forgot password?',
+    'account.forgotDesc': 'We will email a reset link to your registered address.',
+    'account.forgotSend': 'Send reset email',
+    'account.forgotSent': 'If that address is registered, a reset email has been sent. Check your inbox',
+    'account.resetTitle': 'Reset password',
+    'account.newPassword': 'New password',
+    'account.resetSubmit': 'Change password',
+    'account.resetDone': 'Password changed. Please sign in',
+    'account.resetInvalid': 'This link is invalid or expired. Please request a new one',
+    'account.backToLogin': 'Back to sign in',
     'account.profile': 'Profile',
     'account.loginState': 'Login state',
     'account.signedIn': 'Signed in',
@@ -5815,6 +5835,7 @@ async function renderNow() {
   if (path === '/bookmarks') return renderBookmarks(app);
   if (path === '/notifications') return renderNotifications(app);
   if (path === '/account') return renderAccount(app);
+  if (path === '/reset-password') return renderResetPassword(app, query);
   if (path === '/points') return renderPoints(app);
   if (path === '/tokushoho') return renderTokushoho(app);
   if (path === '/admin' || path.startsWith('/admin/')) return renderAdmin(app, path, query);
@@ -7109,6 +7130,7 @@ async function renderAccount(app) {
             <input class="input" type="password" name="password" autocomplete="${tab === 'login' ? 'current-password' : 'new-password'}" required></label>
           <button class="btn btn-primary btn-block" type="submit" id="acc-btn">${esc(tab === 'login' ? t('account.signIn') : t('account.register'))}</button>
         </form>
+        ${tab === 'login' ? `<div class="form-footer"><a href="#" id="acc-forgot">${esc(t('account.forgot'))}</a></div>` : ''}
         <div class="form-footer"><a data-nav="/">${icon('arrow-left', 13)} ${esc(t('admin.viewSite'))}</a></div>
       </div>
     </div>`;
@@ -7145,8 +7167,65 @@ async function renderAccount(app) {
         errEl.classList.add('show');
       }
     });
+    const forgot = $('#acc-forgot', app);
+    if (forgot) forgot.onclick = (e) => { e.preventDefault(); drawForgot(); };
+  };
+  const drawForgot = () => {
+    app.innerHTML = `
+    <div class="login-wrap page-enter"><div class="login-card">
+      <div class="login-logo">${logoMark(40)}<span class="brand-name">INFOLD</span></div>
+      <h1>${esc(t('account.resetTitle'))}</h1>
+      <p class="login-sub">${esc(t('account.forgotDesc'))}</p>
+      <div class="form-error" id="acc-error"></div>
+      <form id="forgot-form" class="form-card" novalidate>
+        <label class="field">${esc(t('account.email'))}
+          <input class="input" type="email" name="email" autocomplete="email" required></label>
+        <button class="btn btn-primary btn-block" type="submit" id="forgot-btn">${esc(t('account.forgotSend'))}</button>
+      </form>
+      <div class="form-footer"><a href="#" id="forgot-back">${esc(t('account.backToLogin'))}</a></div>
+    </div></div>`;
+    $('#forgot-back', app).onclick = (e) => { e.preventDefault(); draw(); };
+    $('#forgot-form', app).addEventListener('submit', async (e) => {
+      e.preventDefault();
+      const email = $('input[name=email]', e.target).value.trim();
+      const btn = $('#forgot-btn', e.target); btn.disabled = true;
+      try { await api.post('/api/auth/password-reset/request', { email, lang: state.lang }); } catch (_) {}
+      const errEl = $('#acc-error'); errEl.textContent = t('account.forgotSent'); errEl.classList.add('show');
+    });
   };
   draw();
+}
+
+function renderResetPassword(app, query) {
+  setDocMeta(t('account.resetTitle') + ' | INFOLD', '', '', '/reset-password');
+  const token = query.get('token') || '';
+  app.innerHTML = `
+  <div class="login-wrap page-enter"><div class="login-card">
+    <div class="login-logo">${logoMark(40)}<span class="brand-name">INFOLD</span></div>
+    <h1>${esc(t('account.resetTitle'))}</h1>
+    <div class="form-error" id="acc-error"></div>
+    <form id="reset-form" class="form-card" novalidate>
+      <label class="field">${esc(t('account.newPassword'))}
+        <input class="input" type="password" name="password" autocomplete="new-password" required></label>
+      <button class="btn btn-primary btn-block" type="submit" id="reset-btn">${esc(t('account.resetSubmit'))}</button>
+    </form>
+    <div class="form-footer"><a data-nav="/account">${esc(t('account.backToLogin'))}</a></div>
+  </div></div>`;
+  $('#reset-form', app).addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const password = $('input[name=password]', e.target).value;
+    const errEl = $('#acc-error'); errEl.classList.remove('show');
+    if (password.length < 8) { errEl.textContent = t('account.passwordShort'); errEl.classList.add('show'); return; }
+    const btn = $('#reset-btn', e.target); btn.disabled = true;
+    try {
+      await api.post('/api/auth/password-reset/confirm', { token, password });
+      toast(t('account.resetDone'), 'success');
+      navigate('/account');
+    } catch (err) {
+      btn.disabled = false;
+      errEl.textContent = t('account.resetInvalid'); errEl.classList.add('show');
+    }
+  });
 }
 
 function renderTokushoho(app) {
