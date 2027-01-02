@@ -1018,11 +1018,6 @@ table.data-table { width: 100%; border-collapse: collapse; font-size: 13.5px; mi
   .mobile-menu { padding: 12px var(--gutter) 22px; padding-bottom: calc(22px + env(safe-area-inset-bottom)); }
   .mobile-menu .nav-link { padding: 11px 16px; font-size: 15px; }
   .mm-search { margin-bottom: 6px; }
-  .mm-cats { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 6px; }
-  .mm-cats .nav-link {
-    width: auto; padding: 8px 15px; font-size: 13px;
-    border: 1px solid var(--border); border-radius: 999px;
-  }
   .mm-section { gap: 8px; }
 
   /* ---- home: compact hero ---- */
@@ -1836,8 +1831,6 @@ section { margin: 0; }
 .search-bar .search-form { display: flex; gap: 8px; }
 .mobile-menu { background: var(--header-bg); border-top: 1px solid var(--border); padding: 14px var(--gutter) 22px; }
 .mobile-menu .nav-link { border-radius: 0; text-transform: none; letter-spacing: 0; font-size: 14px; }
-.mm-cats { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; }
-.mm-cats .nav-link { width: auto; border: 1px solid var(--border); padding: 8px 13px; font-size: 11.5px; text-transform: uppercase; letter-spacing: .06em; }
 
 /* ---------- buttons / badges / chips ---------- */
 .btn { display: inline-flex; align-items: center; justify-content: center; gap: 8px; padding: 12px 22px; border: 1px solid transparent; border-radius: 0; box-shadow: none; font-size: 11.5px; font-weight: 800; letter-spacing: .1em; line-height: 1.2; text-transform: uppercase; transition: background .15s ease, color .15s ease, border-color .15s ease; }
@@ -3105,7 +3098,6 @@ img { max-width: 100%; }
 /* Roomier, easier hit targets on touch devices only. */
 @media (pointer: coarse) {
   .mobile-menu .nav-link,
-  .mobile-menu .mm-cats .nav-link,
   .filter-pill,
   .chip,
   .btn { min-height: 44px; }
@@ -4930,12 +4922,6 @@ function renderHeader() {
       <button class="btn btn-primary icon-only" type="submit" aria-label="${esc(t('search.submit'))}">${icon('search', 16)}</button>
     </form>
     <a class="nav-link" data-nav="/">${esc(t('nav.home'))}</a>
-    <a class="nav-link" data-nav="/articles">${esc(t('nav.latestNews'))}</a>
-    <a class="nav-link" data-nav="/search">${esc(t('nav.search'))}</a>
-    <a class="nav-link" data-nav="/category/ai">${esc(t('nav.ai'))}</a>
-    <a class="nav-link" data-nav="/category/it">${esc(t('nav.technology'))}</a>
-    <a class="nav-link" data-nav="/itfis">${esc(t('nav.itfis'))}</a>
-    <a class="nav-link" data-nav="/notifications">${esc(t('nav.notifications'))}</a>
     <a class="nav-link" data-nav="/bookmarks">${esc(t('nav.bookmarks'))}</a>
     <a class="nav-link" data-nav="/foryou">For You</a>
     <a class="nav-link" data-nav="/digest">${esc(v3t('ダイジェスト', 'Digest'))}</a>
@@ -4943,7 +4929,6 @@ function renderHeader() {
     <a class="nav-link" data-nav="/queue">${esc(v3t('あとで読む', 'Read later'))}</a>
     <a class="nav-link" data-nav="/sources">${esc(v3t('情報源フォロー', 'Follow sources'))}</a>
     <a class="nav-link" data-nav="/stats">${esc(v3t('読書統計', 'Reading stats'))}</a>
-    <div id="mobile-cat" class="mm-cats"></div>
     <div class="mm-section">
       <div class="lang-switch" role="group">
         <button data-action="set-lang-ja" aria-pressed="${state.lang === 'ja'}" class="${state.lang === 'ja' ? 'active' : ''}" title="日本語" aria-label="日本語">JP</button>
@@ -4986,7 +4971,6 @@ function renderHeader() {
 }
 function buildCategoryMenu() {
   const menu = $('#cat-menu');
-  const mobile = $('#mobile-cat');
   if (!menu) return;
   const p = currentPath();
   const active = p.startsWith('/category/')
@@ -5008,12 +4992,6 @@ function buildCategoryMenu() {
     '<a class="dropdown-item dropdown-all" role="menuitem" data-nav="/articles">' +
     esc(t('common.viewAll')) + ' ' + icon('arrow-right', 13) + '</a>';
 
-  if (mobile) {
-    mobile.innerHTML = cats
-      .map((c) => '<a class="nav-link" data-nav="/category/' + esc(c.slug) + '">' + esc(categoryName(c.slug)) + '</a>')
-      .join('') +
-      '<a class="nav-link" data-nav="/itfis">ITFIS</a>';
-  }
   enhanceNav(menu);
   paintTicker();
 }

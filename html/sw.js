@@ -13,7 +13,7 @@
    この CACHE_NAME のバージョン番号を上げて古いキャッシュを無効化する。
    ============================================================ */
 
-const CACHE_NAME = 'infold-shell-v18';
+const CACHE_NAME = 'infold-shell-v19';
 const ARTICLE_CACHE = 'infold-articles-v2';
 const ARTICLE_CACHE_LIMIT = 30; // distinct articles (page + API share one slot)
 const LIST_CACHE_LIMIT = 10; // /api/articles list variants
